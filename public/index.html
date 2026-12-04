@@ -543,6 +543,9 @@
 
 <script>
 (() => {
+  // Raise this on every change to this page. When the server has a newer page than the one running here (people often keep Roger
+  // open for days, and a server update doesn't reload their page), the page reloads itself once, right after connecting.
+  const PAGE_VER = '2026-12-04.2';
   const $ = (id) => document.getElementById(id);
   const store = {
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -1004,7 +1007,16 @@
       }
       const m = JSON.parse(e.data);
       if (m.type === 'welcome') {
-        me = { id: m.id, name: m.name, user: m.user || { username: '', role: 'user' }, storage: m.storage };
+        if (m.pageVer && m.pageVer !== PAGE_VER) {                      // the server has a newer Roger page: load it (once per version, so it can never loop)
+          let tried = ''; try { tried = sessionStorage.getItem('rogerReloadFor') || ''; } catch {}
+          if (tried !== m.pageVer) {
+            try { sessionStorage.setItem('rogerReloadFor', m.pageVer); sessionStorage.setItem('rogerResume', '1'); } catch {}
+            if (m.token) store.set('tok', m.token);
+            wantOnline = false; try { ws.close(); } catch {}
+            location.reload(); return;
+          }
+        }
+        me ={ id: m.id, name: m.name, user: m.user || { username: '', role: 'user' }, storage: m.storage };
         store.set('name', m.name);
         if (m.user && m.user.username) store.set('uname', m.user.username);
         if (m.token) { token = m.token; store.set('tok', token); }        // a fresh 30-day sign-in every time you join
@@ -2417,7 +2429,8 @@
   applyPage();
   render();
   // Signed in before and allowed to resume: go straight back in (a bad or revoked token sends you to the sign-in screen).
-  if (cfg.autoSignIn && token && store.get('name', '')) setTimeout(() => startSession(), 250);
+  let afterUpdate = false; try { afterUpdate = sessionStorage.getItem('rogerResume') === '1'; sessionStorage.removeItem('rogerResume'); } catch {}
+  if ((cfg.autoSignIn || afterUpdate) && token && store.get('name', '')) setTimeout(() => startSession(), 250);   // (right after an automatic update reload: always go straight back in)
 })();
 </script>
 </body>
