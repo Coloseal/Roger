@@ -21,8 +21,13 @@ Parts:
 ## How talking works
 - **Voice is compressed** with Opus (about a tenth of the data) whenever every device on the channel supports it, and falls back to plain audio otherwise. Playback keeps a self-adjusting cushion so a bumpy connection doesn't chop the audio.
 - **Moderators** can mute (can't talk) or deafen (can't hear) someone on a channel from the channel's people list. Anyone can press **Deafen** to stop hearing everything for themselves (Windows app: it can have its own key).
-- The server gives each channel to one talker at a time. If someone is talking, your button
-  turns red and you can't key up until they finish.
+- **One talker at a time across ALL channels** (default). Whoever keyed up first has the air; anyone else, on any channel,
+  is shown who is talking and where, and waits in one shared line (their message records and goes out the moment it's clear).
+  Moderators can switch the whole radio to **open net** (everyone talks at once) from any channel's page; it applies to every channel.
+- **Sleeps when nobody talks.** After 15 minutes without any voice, everyone gets a 2-minute warning ("Stay connected"), then
+  is disconnected so the free server can sleep and stop using hours. Press Reconnect or your talk key to come back (the first
+  connection can take up to a minute). Change the time with the `IDLE_MINUTES` setting on Render.
+- Moderators can **Disconnect** an AFK person (they keep their sign-in) or **Disconnect everyone** who isn't talking (Moderator panel → Online).
 - Join several channels to listen to all of them; click one to talk on it.
 - Type a name under "New channel" to create your own.
 - A talker is cut off after 60 s; dropped connections free the channel immediately.

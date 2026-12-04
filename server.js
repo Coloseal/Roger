@@ -58,7 +58,15 @@ const isDeaf = (c, ch) => !!(restrictionOf(c, ch) || {}).deaf;
 // Channel modes (set by moderators, remembered in the database):
 //   'queue' = one person talks at a time; others wait their turn (like a real radio)   <- default
 //   'open'  = open net: everyone can talk at the same time and you hear them all mixed together
-const modes = {};            // channel name -> 'open' (only open ones are stored)
+// The mode is now ONE setting for the whole radio (a moderator changing it on any channel changes it everywhere):
+//   'queue': only ONE person talks at a time across ALL channels. Whoever keyed up first has the air; anyone else, on any
+//            channel, waits in a single shared line and goes on air the moment it is free (in the order they asked).
+//   'open' : everyone, everywhere, can talk at once.
+let globalMode = 'queue';
+let floorLine = [];          // the shared line: [{ c: client, ch: channel }] in the order they asked
+const talkingNow = () => { const all = []; for (const ch of channels.values()) for (const t of ch.talkers) all.push(t); return all; };
+const floorHolder = () => talkingNow().sort((a, b) => (a.talkSince || 0) - (b.talkSince || 0))[0] || null;
+const unqueue = (client, ch) => { floorLine = floorLine.filter((w) => !(w.c === client && (!ch || w.ch === ch))); };
 
 // Channel ids ride in a 16-bit field of every audio packet. The top bits are used as format flags (and 0xFFFF / 0xFFFE mark history
 // replays), so ids are kept small and reused, however many custom channels come and go over the months.
@@ -73,7 +81,7 @@ function getChannel(name, isDefault = false, desc = '') {
   if (!ch) {
     if (channels.size >= MAX_CHANNELS) return null;
     const id = allocChannelId(); if (id === null) return null;
-    ch = { id, name, isDefault, desc, members: new Set(), talkers: new Set(), waiters: [], mode: modes[name] === 'open' ? 'open' : 'queue' };
+    ch = { id, name, isDefault, desc, members: new Set(), talkers: new Set(), mode: globalMode };
     channels.set(name, ch);
   }
   return ch;
@@ -162,9 +170,16 @@ function snapshot(forStaff) {
   }));
 }
 
+// Who has the air right now (one-at-a-time mode only), so people on OTHER channels see that the radio is busy and get in line.
+function floorInfo() {
+  if (globalMode === 'open') return null;
+  const h = floorHolder(); if (!h || !h.talkingIn) return null;
+  return { id: h.id, name: h.name, ch: h.talkingIn.name };
+}
 function broadcastState() {
-  const pub = JSON.stringify({ type: 'state', channels: snapshot(false) });
-  const staff = JSON.stringify({ type: 'state', channels: snapshot(true) });
+  const floor = floorInfo();
+  const pub = JSON.stringify({ type: 'state', channels: snapshot(false), floor, mode: globalMode });
+  const staff = JSON.stringify({ type: 'state', channels: snapshot(true), floor, mode: globalMode });
   for (const c of clients.values()) if (c.user && c.ws.readyState === 1) c.ws.send(isStaff(c) ? staff : pub);
 }
 
@@ -173,8 +188,9 @@ function notifyStaff(obj) { for (const c of clients.values()) if (isStaff(c)) se
 
 // Gives a client the floor and starts recording their message.
 function grantFloor(ch, client) {
-  if (client.talkingIn) releaseFloor(client.talkingIn, client, client.talkingIn === ch);
-  ch.waiters = ch.waiters.filter((w) => w !== client);
+  if (client.talkingIn) releaseFloor(client.talkingIn, client, true);
+  unqueue(client);
+  client.talkSince = Date.now(); lastVoiceAt = Date.now();
   // Compressed voice only if the talker asked for it, can do it, and everyone on the channel can decode it right now.
   const codec = client.wantCodec === 'opus' && client.opus && opusAll(ch) ? 'opus' : 'pcm';
   client.txCodec = codec;
@@ -189,13 +205,16 @@ function grantFloor(ch, client) {
 
 // People who tried to talk while the channel was busy are waiting in line. The moment the floor frees up it goes
 // straight to the next one in line (no gap for someone else to jump in), so a queued message is never lost.
-function serveWaiters(ch) {
-  while (ch.waiters.length) {
-    if (ch.mode !== 'open' && ch.talkers.size) return;
-    const c = ch.waiters.shift();
-    if (!ch.members.has(c) || c.ws.readyState !== 1) continue;
-    grantFloor(ch, c);
+// (The line is shared by every channel: someone waiting on AIR CHANNEL goes on air after the person talking on GROUND CHANNEL 1.)
+function serveWaiters() {
+  let granted = false;
+  while (floorLine.length) {
+    if (globalMode !== 'open' && talkingNow().length) break;
+    const { c, ch } = floorLine.shift();
+    if (!ch.members.has(c) || c.ws.readyState !== 1 || isMuted(c, ch) || channels.get(ch.name) !== ch) continue;
+    grantFloor(ch, c); granted = true;
   }
+  return granted;
 }
 
 function releaseFloor(ch, client, noServe) {
@@ -204,15 +223,42 @@ function releaseFloor(ch, client, noServe) {
   ch.talkers.delete(client);
   client.talkingIn = null;
   finalizeRecording(client);
-  if (!noServe) serveWaiters(ch);
+  if (!noServe && serveWaiters()) broadcastState();
 }
 
 function leaveChannel(client, ch) {
-  ch.waiters = ch.waiters.filter((w) => w !== client);
+  unqueue(client, ch);
   releaseFloor(ch, client);
   ch.members.delete(client);
   client.channels.delete(ch);
   if (!ch.isDefault && ch.members.size === 0) channels.delete(ch.name);
+}
+
+// ---- going to sleep when nobody talks ---------------------------------------
+// Free hosting is billed in hours the server is awake, and it only sleeps when NOBODY is connected. People leave Roger open (AFK,
+// in the tray, phones in pockets), which kept it awake around the clock. So: when no voice has gone through for IDLE_MINUTES,
+// everyone is told Roger is going to sleep and disconnected. Their apps do NOT reconnect by themselves (they show a
+// "Reconnect" button), so the host can put the server to sleep. Two minutes before, everyone sees a warning with "Stay connected".
+const IDLE_MS = Math.max(0.1, Number(process.env.IDLE_MINUTES) || 15) * 60_000;
+const IDLE_WARN_MS = Math.min(2 * 60_000, IDLE_MS / 3), RECONNECT_GRACE_MS = Math.min(5 * 60_000, IDLE_MS / 2);
+let lastVoiceAt = Date.now(), idleWarned = false;
+function putToSleep(c, reason, by) {
+  sendTo(c, { type: 'sleep', reason, by, minutes: Math.round(IDLE_MS / 60_000) });
+  try { c.ws.close(reason === 'mod' ? 4011 : 4010, reason === 'mod' ? 'disconnected by a moderator' : 'idle'); } catch {}
+}
+function idleCheck() {
+  const signedIn = [...clients.values()].filter((c) => c.user);
+  if (!signedIn.length) { idleWarned = false; return; }
+  if (talkingNow().length) { lastVoiceAt = Date.now(); idleWarned = false; return; }
+  const quiet = Date.now() - lastVoiceAt;
+  if (quiet >= IDLE_MS) {
+    for (const c of [...clients.values()]) putToSleep(c, 'idle');
+    lastVoiceAt = Date.now(); idleWarned = false;
+    console.log(`No voice for ${Math.round(IDLE_MS / 60_000)} minutes: disconnected ${signedIn.length} idle people so the server can sleep.`);
+  } else if (quiet >= IDLE_MS - IDLE_WARN_MS && !idleWarned) {
+    idleWarned = true;
+    for (const c of signedIn) sendTo(c, { type: 'idle_warning', seconds: Math.round((IDLE_MS - quiet) / 1000), minutes: Math.round(IDLE_MS / 60_000) });
+  }
 }
 
 // Ends a person's sessions (kick, disable, delete, password reset). Their app returns to the sign-in screen.
@@ -371,6 +417,9 @@ async function handleHello(client, msg) {
   if (callsignTaken(name, client, user.id)) { sendTo(client, { type: 'error', code: 'callsign_taken', name }); return; }
   disconnectUser(user.id, 'signed_in_elsewhere');                      // one live session per account (no sharing logins)
   client.user = user; client.name = name; user.lastCallsign = name;
+  // Someone (re)connecting gets at least 5 minutes before an idle sleep, but an app that reconnects by itself can't keep Roger awake forever.
+  lastVoiceAt = Math.max(lastVoiceAt, Date.now() - IDLE_MS + RECONNECT_GRACE_MS);
+  if (Date.now() - lastVoiceAt < IDLE_MS - IDLE_WARN_MS) idleWarned = false;
   store.saveUser(user).catch((e) => console.error('save failed:', e.message));
   sendTo(client, {
     type: 'welcome', id: client.id, name, maxTalkMs: MAX_TALK_MS,
@@ -452,7 +501,7 @@ wss.on('connection', (ws) => {
       const opus = client.txCodec === 'opus';
       const packets = opus ? opusPackets(data) : 0;
       if (opus && !packets) return;                                    // not a valid Opus message: never forwarded
-      client.lastFrame = Date.now();
+      client.lastFrame = Date.now(); lastVoiceAt = client.lastFrame;
       // 6-byte header: which channel (2 bytes) + WHO is speaking (4 bytes), so several speakers in an open net stay separate.
       // The top bit of the channel field (0x8000) marks an Opus message; without it the payload is raw 16 kHz Int16 audio.
       const out = Buffer.allocUnsafe(6 + data.length);
@@ -515,7 +564,10 @@ wss.on('connection', (ws) => {
       const ch = channels.get(String(msg.ch));
       if (!ch || !ch.members.has(client)) return;
       if (isMuted(client, ch)) { sendTo(client, { type: 'muted', ch: ch.name }); return; }
-      if (ch.mode !== 'open' && ch.talkers.size && !ch.talkers.has(client)) { sendTo(client, { type: 'denied', ch: ch.name, by: [...ch.talkers][0].name }); return; }
+      if (globalMode !== 'open') {                                       // one at a time across ALL channels: whoever got the air first keeps it
+        const holder = floorHolder();
+        if (holder && holder !== client) { sendTo(client, { type: 'denied', ch: ch.name, by: holder.name, on: holder.talkingIn && holder.talkingIn.name }); return; }
+      }
       client.wantCodec = msg.codec === 'opus' ? 'opus' : 'pcm';
       grantFloor(ch, client);
       broadcastState();
@@ -525,11 +577,13 @@ wss.on('connection', (ws) => {
       if (!ch || !ch.members.has(client) || ch.talkers.has(client)) return;
       if (isMuted(client, ch)) { sendTo(client, { type: 'muted', ch: ch.name }); return; }
       client.wantCodec = msg.codec === 'opus' ? 'opus' : 'pcm';
-      if (!ch.waiters.includes(client)) ch.waiters.push(client);
-      serveWaiters(ch); broadcastState();
+      unqueue(client); floorLine.push({ c: client, ch });                // one place in the shared line (asking again moves you to the channel you asked on)
+      serveWaiters(); broadcastState();
     } else if (msg.type === 'ptt_unwait') {
-      const ch = channels.get(String(msg.ch));
-      if (ch) ch.waiters = ch.waiters.filter((w) => w !== client);
+      unqueue(client);
+    } else if (msg.type === 'still_here') {                              // "Stay connected" after the going-to-sleep warning
+      lastVoiceAt = Date.now(); idleWarned = false;
+      for (const c of clients.values()) if (c.user) sendTo(c, { type: 'idle_cancel', by: client.name });
     } else if (msg.type === 'ptt_end') {
       if (client.talkingIn) { releaseFloor(client.talkingIn, client); broadcastState(); }
 
@@ -565,25 +619,40 @@ wss.on('connection', (ws) => {
       const key = `${target.user.id}|${ch.name}`, cur = restrictionOf(target, ch) || { mute: false, deaf: false };
       const next = { mute: msg.mute === undefined ? !!cur.mute : !!msg.mute, deaf: msg.deaf === undefined ? !!cur.deaf : !!msg.deaf, by: client.name, until: Date.now() + RESTRICT_MS };
       if (!next.mute && !next.deaf) restrictions.delete(key); else restrictions.set(key, next);
-      if (next.mute && !cur.mute) { ch.waiters = ch.waiters.filter((w) => w !== target); releaseFloor(ch, target); }          // muted: off the air now
+      if (next.mute && !cur.mute) { unqueue(target, ch); releaseFloor(ch, target); }          // muted: off the air now
       if (next.mute !== !!cur.mute) store.addAudit(client.user.username, next.mute ? 'muted' : 'unmuted', target.user.username, ch.name);
       if (next.deaf !== !!cur.deaf) store.addAudit(client.user.username, next.deaf ? 'deafened' : 'undeafened', target.user.username, ch.name);
       sendTo(target, { type: 'restricted', ch: ch.name, mute: next.mute, deaf: next.deaf, by: client.name });
       broadcastState(); notifyStaff({ type: 'admin_changed' });
     } else if (msg.type === 'mod_set_mode') {
-      // Moderators switch a channel between "one at a time" and "open net" (everyone can talk at once).
-      const ch = channels.get(String(msg.ch)), mode = msg.mode === 'open' ? 'open' : 'queue';
-      if (!isStaff(client) || !ch || ch.mode === mode) return;
-      ch.mode = mode;
-      if (mode === 'queue' && ch.talkers.size > 1) {                    // going back to one-at-a-time: the earliest talker keeps the channel
-        for (const t of [...ch.talkers].slice(1)) { releaseFloor(ch, t); sendTo(t, { type: 'timeout', ch: ch.name }); }
+      // Moderators switch the WHOLE radio between "one at a time" and "open net" (it can be changed from any channel's page).
+      const mode = msg.mode === 'open' ? 'open' : 'queue';
+      if (!isStaff(client) || globalMode === mode) return;
+      globalMode = mode;
+      for (const ch of channels.values()) ch.mode = mode;
+      if (mode === 'queue') {                                            // back to one at a time: whoever started talking first keeps the air
+        const keep = floorHolder();
+        for (const t of talkingNow()) if (t !== keep) { const was = t.talkingIn; releaseFloor(was, t, true); sendTo(t, { type: 'timeout', ch: was.name }); }
       }
-      serveWaiters(ch);                                                  // switching to open net: anyone waiting goes on air now
-      if (mode === 'open') modes[ch.name] = 'open'; else delete modes[ch.name];
-      store.setMeta('channel_modes', JSON.stringify(modes)).catch((e) => console.error('could not save channel modes:', e.message));
-      store.addAudit(client.user.username, 'set_channel_mode', ch.name, mode === 'open' ? 'open net' : 'one at a time');
-      for (const m of ch.members) sendTo(m, { type: 'mode_changed', ch: ch.name, mode, by: client.name });
+      serveWaiters();                                                    // switching to open net: everyone waiting goes on air now
+      store.setMeta('global_mode', mode).catch((e) => console.error('could not save the mode:', e.message));
+      store.addAudit(client.user.username, 'set_channel_mode', 'ALL CHANNELS', mode === 'open' ? 'open net' : 'one at a time');
+      for (const m of clients.values()) if (m.user) sendTo(m, { type: 'mode_changed', ch: 'ALL CHANNELS', mode, by: client.name });
       broadcastState(); notifyStaff({ type: 'admin_changed' });
+    } else if (msg.type === 'mod_disconnect') {
+      // Disconnect one person (for example someone AFK). Unlike "sign out", they keep their sign-in and can reconnect with one click.
+      const target = clients.get(Number(msg.id));
+      if (!isStaff(client) || !target || !target.user || target === client || !accounts.canManage(client.user, target.user)) return;
+      putToSleep(target, 'mod', client.name);
+      store.addAudit(client.user.username, 'disconnected', target.user.username);
+      notifyStaff({ type: 'admin_changed' });
+    } else if (msg.type === 'mod_disconnect_all') {
+      // Disconnect everyone this moderator may manage, except whoever is talking right now.
+      if (!isStaff(client)) return;
+      let n = 0;
+      for (const t of [...clients.values()]) if (t.user && t !== client && !t.talkingIn && accounts.canManage(client.user, t.user)) { putToSleep(t, 'mod', client.name); n++; }
+      store.addAudit(client.user.username, 'disconnected_all', `${n} people`);
+      notifyStaff({ type: 'admin_changed' });
     } else if (msg.type === 'mod_kick_app') {
       const target = clients.get(Number(msg.id));
       if (!isStaff(client) || !target || !target.user || target === client || !accounts.canManage(client.user, target.user)) return;
@@ -635,6 +704,7 @@ setInterval(() => {
   for (const [k, r] of restrictions) if (r.until < now) { restrictions.delete(k); lifted = true; }     // a mute / deafen that has run its 12 hours
   if (changed || lifted) broadcastState();
   for (const [k, until] of bans) if (until < now) bans.delete(k);
+  idleCheck();
 }, 1000);
 
 // ---- start ---------------------------------------------------------------
@@ -643,8 +713,8 @@ async function main() {
   store = await createStore({ databaseUrl: process.env.DATABASE_URL, dataDir: process.env.DATA_DIR });
   if (!store.meta.secret) await store.setMeta('secret', crypto.randomBytes(32).toString('hex'));   // signs login tokens; kept with the accounts
   SECRET = store.meta.secret;
-  try { Object.assign(modes, JSON.parse(store.meta.channel_modes || '{}')); } catch {}      // remembered open-net channels
-  for (const ch of channels.values()) ch.mode = modes[ch.name] === 'open' ? 'open' : 'queue';
+  globalMode = store.meta.global_mode === 'open' ? 'open' : 'queue';    // the radio-wide mode (older per-channel settings are not carried over: one at a time is the default)
+  for (const ch of channels.values()) ch.mode = globalMode;
   accounts = new Accounts(store, { disconnectUser, onlineUserIds: () => new Set(authed().map((c) => c.user.id)) });
 
   const boot = await accounts.bootstrapAdmin(process.env.ADMIN_USER, process.env.ADMIN_PASSWORD);
