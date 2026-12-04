@@ -123,6 +123,8 @@
   .updbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 12px; background: #0f2a1f; border-bottom: 1px solid #1c5b43; font-size: 12px; color: #9be9c4; }
   .updbar button { padding: 4px 10px; border-radius: 6px; border: 1px solid #1c5b43; background: #14402e; color: #d6fbe9; font-size: 12px; white-space: nowrap; }
   .updbar button:hover { border-color: var(--green); }
+  .updbar.warn { background: #2a2310; border-bottom-color: #6b5520; color: #f3dfa0; }
+  .updbar.warn button { background: #4a3a12; border-color: #8a6d24; color: #fff1c9; }
   .talk { padding: 10px 12px 8px; border-bottom: 1px solid var(--line); background: var(--panel); }
   .txline { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 7px; }
   #txch { font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: .06em; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -280,6 +282,8 @@
     <button id="navFwd" class="navbtn" type="button" title="Forward (Alt+→ or your mouse forward button)">Forward ▶</button>
   </nav>
   <div class="updbar hidden" id="updbar"><span id="updtxt"></span><button id="updbtn" type="button">Restart &amp; install</button></div>
+  <div class="updbar warn hidden" id="idlebar"><span id="idletxt"></span><button id="idlebtn" type="button">Stay connected</button></div>
+  <div class="updbar warn hidden" id="sleepbar"><span id="sleeptxt"></span><button id="wakebtn" type="button">Reconnect</button></div>
 
   <section class="talk">
     <div class="txline"><span id="txch">—</span><span id="status">Join a channel</span></div>
@@ -315,8 +319,8 @@
     </div>
     <div class="row hidden" id="pcModeCtl" style="margin-bottom:8px">
       <select id="pcMode" title="Moderators can change how this channel works">
-        <option value="queue">One at a time (people wait their turn)</option>
-        <option value="open">Open net (everyone can talk at once)</option>
+        <option value="queue">All channels: one at a time (people wait their turn)</option>
+        <option value="open">All channels: open net (everyone can talk at once)</option>
       </select>
     </div>
     <div class="pc-actions">
@@ -908,7 +912,13 @@
   // Helpers for channel state: who is talking, and is the channel "busy" for me?
   function talkersOf(c) { return (c && (c.talkers || (c.talker ? [c.talker] : []))) || []; }
   // Busy only in the one-at-a-time mode. In an open net nobody is ever blocked.
-  function busyIn(c) { return !!(c && c.mode !== 'open' && c.talker && me && c.talker !== me.id); }
+  // One at a time is radio-wide: if ANYONE on ANY channel has the air, everyone else waits in one shared line (floorNow = who has it).
+  let floorNow = null;
+  function busyIn(c) {
+    if (!c || c.mode === 'open' || !me) return false;
+    if (c.talker && c.talker !== me.id) return true;
+    return !!(floorNow && floorNow.id !== me.id);
+  }
 
   function tone(freq, dur, vol = 0.12, delay = 0, type = 'sine') {
     if (!ctx) return;
@@ -957,6 +967,7 @@
   // Back to the sign-in screen (kicked, signed out, saved sign-in no longer valid...).
   function showLogin(message, keepToken) {
     wantOnline = false; stopKeepAlive();
+    sleeping = false; $('sleepbar').classList.add('hidden'); hideIdleWarning();
     if (!keepToken) { token = ''; store.set('tok', ''); }
     if (ws) { try { ws.close(); } catch {} }
     stopHistory(); cancelOutboxQuiet(); txAbort();
@@ -1048,7 +1059,14 @@
       } else if (m.type === 'admin_changed') {
         if (curPage().p === 'admin') refreshAdmin();
       } else if (m.type === 'state') {
+        floorNow = m.floor || null;
         onState(m.channels);
+      } else if (m.type === 'idle_warning') {                            // nobody has talked for a long time: Roger will go to sleep soon
+        showIdleWarning(m.seconds, m.minutes);
+      } else if (m.type === 'idle_cancel') {
+        hideIdleWarning(); if (m.by && me && m.by !== me.name) toast(`${m.by} kept Roger awake.`, 'info');
+      } else if (m.type === 'sleep') {                                   // disconnected to let the server sleep (or by a moderator)
+        goToSleep(m.reason, m.by, m.minutes);
       } else if (m.type === 'history') {
         hist.set(m.ch, m.items); if (!$('histModal').classList.contains('hidden')) renderHistory();
       } else if (m.type === 'history_add') {
@@ -1075,13 +1093,45 @@
         txAbort(); ptt = 'idle'; held = false; queue = []; outbox = null; alertSnd('busy'); render();
       }
     };
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
+      if (ev && (ev.code === 4010 || ev.code === 4011) && wantOnline) goToSleep(ev.code === 4011 ? 'mod' : 'idle');   // (in case the message didn't arrive first)
       $('conn').classList.remove('on');
       if (wantOnline) alertSnd('connError');
       txAbort(); ptt = 'idle'; held = false; queue = []; outbox = null; chState = []; render();
       if (wantOnline) { setTimeout(connect, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 1.6, 8000); }
     };
   }
+
+  // ---------- sleeping (saves the free server's hours) ----------
+  // After a long quiet spell the server disconnects everyone so it can sleep. We then stay offline on purpose (no automatic
+  // reconnecting, no keep-awake pings) until someone presses Reconnect or their talk key.
+  let sleeping = false, idleTimer = 0;
+  function showIdleWarning(seconds, minutes) {
+    let left = Math.max(1, seconds | 0);
+    const tick = () => { $('idletxt').textContent = `Nobody has talked for a while. Roger will disconnect in ${left} s to save server time.`; if (--left < 0) hideIdleWarning(); };
+    clearInterval(idleTimer); tick(); idleTimer = setInterval(tick, 1000);
+    $('idlebar').classList.remove('hidden'); alertSnd('busy');
+  }
+  function hideIdleWarning() { clearInterval(idleTimer); $('idlebar').classList.add('hidden'); }
+  $('idlebtn').onclick = () => { send({ type: 'still_here' }); hideIdleWarning(); };
+  function goToSleep(reason, by, minutes) {
+    if (sleeping) return;
+    sleeping = true; wantOnline = false; stopKeepAlive(); hideIdleWarning();
+    txAbort(); ptt = 'idle'; held = false; queue = []; outbox = null;
+    $('sleeptxt').textContent = reason === 'mod'
+      ? `${by || 'A moderator'} disconnected you. Press Reconnect (or your talk key) when you're back.`
+      : `Roger is asleep: nobody talked for ${minutes || 15} minutes. Press Reconnect (or your talk key) to come back. It can take up to a minute.`;
+    $('sleepbar').classList.remove('hidden');
+    if (IS_DESKTOP) window.bhr.overlay({ mode: 'off' });
+    render();
+  }
+  function wakeUp() {
+    if (!sleeping) return;
+    sleeping = false; $('sleepbar').classList.add('hidden');
+    if (ctx && ctx.state !== 'running') ctx.resume();
+    reconnectDelay = 1000; wantOnline = true; connect(); startKeepAlive(); render();
+  }
+  $('wakebtn').onclick = wakeUp;
 
   function onState(list) {
     const mineId = me && me.id;
@@ -1142,6 +1192,7 @@
   function txChan() { return chState.find((c) => c.name === tx); }
 
   function pttDown() {
+    if (sleeping) { wakeUp(); return; }                              // asleep: the talk key wakes Roger up
     if (txEnding) { pendingDown = true; return; }                   // the last message is still being finished off (a few milliseconds): start right after
     if (ptt !== 'idle' || !me || !joined.has(tx) || !ctx) return;
     if (myRestr(tx).mute) { alertSnd('busy'); return; }                // muted by a moderator on this channel (the server refuses anyway)
@@ -1510,6 +1561,12 @@
 
   function renderAdminOnline(body) {
     const card = el('div', 'ad-card'); card.append(el('h4', '', `Signed in now (${adminData.online.length})`));
+    if (adminData.online.length > 1) {
+      const all = mkBtn('Disconnect everyone (except whoever is talking)', '', () => {
+        if (confirm('Disconnect everyone you manage who is not talking right now? They keep their sign-in and can reconnect with one click. When nobody is connected, the server can sleep.')) send({ type: 'mod_disconnect_all' });
+      });
+      all.classList.add('full'); card.append(all);
+    }
     for (const o of adminData.online) {
       const row = el('div', 'ad-row'), who = el('div', 'who');
       who.append(el('span', 'odot on'), el('b', '', o.callsign), el('span', 'tg', '@' + o.username));
@@ -1518,6 +1575,7 @@
       who.append(el('small', '', o.channels.length ? 'In: ' + o.channels.join(', ') : 'Not in any channel'));
       row.append(who);
       const acts = el('div', 'acts');
+      if (iCanManage(o.role) && !isMeUser(o.username)) acts.append(mkBtn('Disconnect', '', () => send({ type: 'mod_disconnect', id: o.id })));   // AFK: they keep their sign-in and reconnect with one click
       if (iCanManage(o.role) && !isMeUser(o.username)) acts.append(mkBtn('Sign out of Roger', 'dng', () => {
         if (confirm(`Sign ${o.callsign} (@${o.username}) out of Roger? They can sign back in.`)) send({ type: 'mod_kick_app', id: o.id });
       }));
@@ -1532,7 +1590,7 @@
     created_faction: 'created faction', deleted_faction: 'deleted faction', deleted_user: 'deleted', disabled_user: 'disabled', enabled_user: 're-enabled',
     reset_password: 'reset the password of', set_role: 'changed the role of', kicked_from_channel: 'kicked from a channel:', kicked_from_app: 'signed out of Roger:', muted: 'muted', unmuted: 'unmuted', deafened: 'deafened', undeafened: 'let hear again:',
     disabled_faction: 'switched off faction', enabled_faction: 'switched on faction', changed_own_password: 'changed their own password',
-    set_channel_mode: 'changed the mode of channel',
+    set_channel_mode: 'changed the mode of', disconnected: 'disconnected (AFK):', disconnected_all: 'disconnected everyone:',
   };
   function renderAdminLog(body) {
     const card = el('div', 'ad-card'); card.append(el('h4', '', 'Recent activity'));
@@ -1578,7 +1636,7 @@
     const d = $('pcDesc'); if (c && c.desc) { d.textContent = c.desc; d.classList.remove('hidden'); } else d.classList.add('hidden');
     const openNet = !!(c && c.mode === 'open');
     $('pcModeTag').textContent = openNet ? 'OPEN NET' : 'ONE AT A TIME'; $('pcModeTag').className = 'tg ' + (openNet ? 'on' : '');
-    $('pcModeNote').textContent = openNet ? 'Everyone can talk at once; you hear them mixed.' : 'One person talks at a time; others queue.';
+    $('pcModeNote').textContent = openNet ? 'Everyone can talk at once on every channel; you hear them mixed.' : 'One person talks at a time across ALL channels; everyone else queues. This setting applies to every channel.';
     $('pcModeCtl').classList.toggle('hidden', !(isStaff() && c));
     if (document.activeElement !== $('pcMode')) $('pcMode').value = openNet ? 'open' : 'queue';
     $('pcJoin').textContent = isJ ? 'Leave channel' : 'Join channel';
@@ -1616,6 +1674,7 @@
         act.append(mkBtn('Kick from channel', 'dng', () => {
           if (confirm(`Remove ${m.name} from ${name}? They can't rejoin it for 10 minutes.`)) send({ type: 'mod_kick_channel', ch: name, id: m.id });
         }));
+        act.append(mkBtn('Disconnect', '', () => send({ type: 'mod_disconnect', id: m.id })));   // AFK: off every channel, reconnects with one click
         act.append(mkBtn('Sign out of Roger', 'dng', () => {
           if (confirm(`Sign ${m.name} out of Roger entirely? They can sign back in with their password.`)) send({ type: 'mod_kick_app', id: m.id });
         }));
@@ -1743,7 +1802,7 @@
 
     const ch = txChan(), isJ = joined.has(tx), online = ws && ws.readyState === 1;
     const myId = me ? me.id : -1;
-    const busyBy = busyIn(ch) ? ch.members.find((m) => m.id === ch.talker) : null;
+    const busyBy = busyIn(ch) ? (ch.members.find((m) => m.id === ch.talker) || (floorNow && { name: `${floorNow.name} on ${floorNow.ch}` }) || { name: 'someone' }) : null;
     const isOpen = !!(ch && ch.mode === 'open'), othersTalking = talkersOf(ch).filter((id) => id !== myId).length;
     $('txch').textContent = isJ ? tx : '—';
     const dsc = $('txdesc');
@@ -1755,7 +1814,8 @@
     let t, color = 'var(--dim)', label;
     const sending = outbox && outbox.state !== 'wait';
     if (touchLatched && ptt === 'idle') touchLatched = false;
-    if (!online) { t = 'Reconnecting…'; label = 'Offline'; bar.className = 'off'; }
+    if (sleeping) { t = 'Asleep · press Reconnect'; label = IS_TOUCH ? 'Asleep · tap Reconnect' : 'Asleep · press your talk key or Reconnect'; bar.className = 'off'; }
+    else if (!online) { t = 'Reconnecting…'; label = 'Offline'; bar.className = 'off'; }
     else if (!isJ) { t = 'Join a channel'; label = 'Join a channel to talk'; bar.className = 'off'; }
     else if (myRestr(tx).mute) { t = 'Muted by a moderator'; color = 'var(--red)'; label = 'Muted by a moderator'; bar.className = 'off'; }
     else if (ptt === 'live') { t = 'On air'; color = 'var(--amber)'; label = (IS_TOUCH || IS_WEB) ? (touchLatched ? (IS_TOUCH ? 'On air · tap to stop' : 'On air · click to stop') : 'On air · release to stop') : 'On air'; bar.className = 'live'; }
