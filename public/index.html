@@ -545,7 +545,7 @@
 (() => {
   // Raise this on every change to this page. When the server has a newer page than the one running here (people often keep Roger
   // open for days, and a server update doesn't reload their page), the page reloads itself once, right after connecting.
-  const PAGE_VER = '2026-12-04.2';
+  const PAGE_VER = '2026-12-04.3';
   const $ = (id) => document.getElementById(id);
   const store = {
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -706,7 +706,8 @@
     if (levelPct >= v.thr) voxLast = now;
     if (!voxActive) {
       const c = chState.find((x) => x.name === tx), busy = busyIn(c);
-      if (levelPct >= v.thr && ptt === 'idle' && me && joined.has(tx) && !(outbox && outbox.state !== 'wait') && !(busy && cfg.busyMode === 'warn')) {
+      if (!sleeping && levelPct >= v.thr && ptt === 'idle' && me && joined.has(tx)   // (asleep: background noise must never wake Roger; only a real key press or Reconnect does)
+ && !(outbox && outbox.state !== 'wait') && !(busy && cfg.busyMode === 'warn')) {
         const pre = preroll.splice(0);
         voxActive = true; pttDown();
         if (ptt === 'idle') voxActive = false; else queue = pre.concat(queue);
@@ -994,7 +995,7 @@
   function connect() {
     ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
     ws.binaryType = 'arraybuffer';
-    ws.onopen = () => { reconnectDelay = 1000; send({ type: 'hello', token, name: store.get('name', '') }); };
+    ws.onopen = () => { reconnectDelay = 1000; send({ type: 'hello', token, name: store.get('name', ''), pv: PAGE_VER }); };   // pv: tells the server this page knows how to stay asleep
     ws.onmessage = (e) => {
       if (typeof e.data !== 'string') {
         const dv = new DataView(e.data);
