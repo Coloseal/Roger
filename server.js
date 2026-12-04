@@ -242,7 +242,13 @@ function leaveChannel(client, ch) {
 const IDLE_MS = Math.max(0.1, Number(process.env.IDLE_MINUTES) || 15) * 60_000;
 const IDLE_WARN_MS = Math.min(2 * 60_000, IDLE_MS / 3), RECONNECT_GRACE_MS = Math.min(5 * 60_000, IDLE_MS / 2);
 let lastVoiceAt = Date.now(), idleWarned = false;
+// Pages from before December 4 don't understand "you were disconnected" and reconnect by themselves a second later. When such a page
+// (it doesn't send its version, "pv") comes straight back after a disconnect, it is turned away with a message telling the person to
+// restart Roger. That message makes those old pages stop reconnecting while keeping their saved sign-in.
+const sleptAt = new Map();                                    // account id -> when it was last disconnected (idle or by a moderator)
+const OUTDATED_TEXT = 'Roger was updated. Restart Roger to continue (Windows app: right-click the tray icon, Quit, then open it again)';
 function putToSleep(c, reason, by) {
+  if (c.user) sleptAt.set(c.user.id, Date.now());
   sendTo(c, { type: 'sleep', reason, by, minutes: Math.round(IDLE_MS / 60_000) });
   try { c.ws.close(reason === 'mod' ? 4011 : 4010, reason === 'mod' ? 'disconnected by a moderator' : 'idle'); } catch {}
 }
@@ -417,7 +423,12 @@ async function handleHello(client, msg) {
   const payload = readToken(msg.token, SECRET);
   const user = accounts.userForToken(payload);
   if (!user) { sendTo(client, { type: 'error', code: 'invalid_token' }); try { client.ws.close(4002, 'invalid token'); } catch {} return; }
-  const name = cleanName(msg.name, MAX_NAME) || cleanName(user.lastCallsign, MAX_NAME) || cleanName(user.username, MAX_NAME);
+  if (!msg.pv && Date.now() - (sleptAt.get(user.id) || 0) < 10 * 60_000) {   // an outdated page reconnecting by itself after being disconnected
+    sendTo(client, { type: 'error', code: 'callsign_taken', name: OUTDATED_TEXT });    // (old pages show this and stop, keeping the sign-in)
+    try { client.ws.close(4012, 'outdated page'); } catch {}
+    return;
+  }
+  const name =cleanName(msg.name, MAX_NAME) || cleanName(user.lastCallsign, MAX_NAME) || cleanName(user.username, MAX_NAME);
   if (callsignTaken(name, client, user.id)) { sendTo(client, { type: 'error', code: 'callsign_taken', name }); return; }
   disconnectUser(user.id, 'signed_in_elsewhere');                      // one live session per account (no sharing logins)
   client.user = user; client.name = name; user.lastCallsign = name;
@@ -708,6 +719,7 @@ setInterval(() => {
   for (const [k, r] of restrictions) if (r.until < now) { restrictions.delete(k); lifted = true; }     // a mute / deafen that has run its 12 hours
   if (changed || lifted) broadcastState();
   for (const [k, until] of bans) if (until < now) bans.delete(k);
+  for (const [k, t] of sleptAt) if (now - t > 10 * 60_000) sleptAt.delete(k);
   idleCheck();
 }, 1000);
 
