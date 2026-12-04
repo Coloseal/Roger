@@ -271,6 +271,10 @@ function disconnectUser(userId, reason) {
 
 // ---- http ----------------------------------------------------------------
 const PUBLIC = path.join(__dirname, 'public');
+// The version written in the page (PAGE_VER). Sent to every app when it connects, so a page that was opened before an update
+// reloads itself and picks up the new behaviour.
+let PAGE_VER = '';
+try { const m = /const PAGE_VER = '([^']+)'/.exec(fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8')); PAGE_VER = m ? m[1] : ''; } catch {}
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.apk': 'application/vnd.android.package-archive', '.txt': 'text/plain; charset=utf-8' };
 // Strict per account (6 wrong tries locks that account for 5 min); loose per IP address, because a whole squad
 // can share one connection and a few typos must not lock everyone out.
@@ -422,7 +426,7 @@ async function handleHello(client, msg) {
   if (Date.now() - lastVoiceAt < IDLE_MS - IDLE_WARN_MS) idleWarned = false;
   store.saveUser(user).catch((e) => console.error('save failed:', e.message));
   sendTo(client, {
-    type: 'welcome', id: client.id, name, maxTalkMs: MAX_TALK_MS,
+    type: 'welcome', id: client.id, name, maxTalkMs: MAX_TALK_MS, pageVer: PAGE_VER,
     token: mintToken(user),                                            // a fresh 30-day sign-in each time, so regulars never have to type their password
 
     user: { username: user.username, role: user.role, title: user.title || '', faction: accounts.factionName(user) },
