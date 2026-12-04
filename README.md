@@ -63,7 +63,15 @@ any time in Settings -> Account).
 Forgot the owner password? Change `ADMIN_PASSWORD` on Render and redeploy - it resets the owner login.
 Never share `DATABASE_URL`, `ADMIN_PASSWORD` or the tokens with anyone.
 
-## Deploy the server (Render free tier)
+## Hosting (Fly.io)
+Roger runs on **Fly.io** (Free plan) at https://coloseal-roger.fly.dev, with accounts in the free **Neon** database.
+- `fly.toml` holds the settings: one small machine that stops when nobody is connected, `IDLE_MINUTES`, and `DATA_CAP_GB`
+  (a hard monthly limit on outgoing voice data that keeps the bill inside Fly's free $5; talking pauses at the limit until the 1st).
+- Secrets (set on Fly, never in the code): `DATABASE_URL`, `ADMIN_USER`, `ADMIN_PASSWORD`.
+- Every upload to this repository deploys to Fly automatically (`.github/workflows/fly-deploy.yml`, needs the `FLY_API_TOKEN` repository secret).
+- The old Render service only shows a "Roger has moved" notice (set `MOVED_TO=https://coloseal-roger.fly.dev` there); it can be deleted once everyone has moved.
+
+## (Old) Deploy the server on Render
 1. Put this folder in a GitHub repo (the `.gitignore` already skips build output).
 2. render.com -> New -> Web Service -> pick the repo. `render.yaml` fills in the settings
    (Docker via the included Dockerfile, free plan, health check `/health`).
@@ -77,7 +85,7 @@ visit; the desktop app shows a "waking up" screen while that happens, and client
 On a Windows PC with Node.js (only the person building needs it):
 
 ```
-.\build-installer.ps1 -ServerUrl https://roger.onrender.com
+.\build-installer.ps1 -ServerUrl https://coloseal-roger.fly.dev
 ```
 
 This writes three files to `installer\`:
@@ -97,7 +105,7 @@ Installed apps check GitHub Releases for a newer version a few seconds after the
 **Restart & install** button, and installs it when you click that or the next time you quit.
 
 1. Raise `"version"` in `desktop/package.json` (for example 1.2.0 -> 1.2.1).
-2. Run `.\build-installer.ps1 -ServerUrl https://<your-app>.onrender.com`.
+2. Run `.\build-installer.ps1 -ServerUrl https://coloseal-roger.fly.dev`.
 3. On GitHub: repo -> **Releases** -> **Draft a new release**. Tag `v1.2.1` (same number), then
    drag in **all three** files from `installer\` (the .exe, the .blockmap and `latest.yml`) and click
    **Publish release**.

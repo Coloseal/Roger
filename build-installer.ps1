@@ -1,5 +1,5 @@
 # Builds the Windows installer and the files the auto-updater needs.
-# Usage:  .\build-installer.ps1 -ServerUrl https://your-app.onrender.com
+# Usage:  .\build-installer.ps1 -ServerUrl https://coloseal-roger.fly.dev
 # (Needs Node.js on THIS machine only. Players just run the finished installer.)
 #
 # Output in .\installer :

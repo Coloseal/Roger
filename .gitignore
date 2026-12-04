@@ -1,0 +1,12 @@
+node_modules/
+desktop/node_modules/
+desktop/dist/
+installer/
+data/
+# Android app: signing key and build output must never be committed
+android-app/*.jks
+android-app/keystore.pass
+android-app/build/
+android-app/Roger.apk
+android-app/*.idsig
+release-notes.md

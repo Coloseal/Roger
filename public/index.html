@@ -545,7 +545,7 @@
 (() => {
   // Raise this on every change to this page. When the server has a newer page than the one running here (people often keep Roger
   // open for days, and a server update doesn't reload their page), the page reloads itself once, right after connecting.
-  const PAGE_VER = '2026-12-04.3';
+  const PAGE_VER = '2026-12-04.4';
   const $ = (id) => document.getElementById(id);
   const store = {
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -1074,6 +1074,12 @@
       } else if (m.type === 'state') {
         floorNow = m.floor || null;
         onState(m.channels);
+      } else if (m.type === 'data_cap') {                                // the server's free monthly data is used up: nobody can key up until the 1st
+        txAbort(); ptt = 'idle'; held = false; queue = []; outbox = null; alertSnd('busy');
+        toast('Roger has used its free voice data for this month. Talking is paused until the 1st of next month (ask a moderator).');
+        render();
+      } else if (m.type === 'data_warning') {
+        toast(`Moderators: Roger has used ${m.usedGb} GB of its ${m.capGb} GB monthly voice data. At the limit, talking pauses until the 1st.`);
       } else if (m.type === 'idle_warning') {                            // nobody has talked for a long time: Roger will go to sleep soon
         showIdleWarning(m.seconds, m.minutes);
       } else if (m.type === 'idle_cancel') {

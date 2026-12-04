@@ -7,6 +7,9 @@
 //   DATABASE_URL                  a Postgres connection string (Neon, Supabase...). Without it accounts are kept in a file
 //                                 that free hosting wipes at every restart.
 
+// After Roger moves, the OLD host runs only a tiny "Roger has moved" notice (set MOVED_TO there). Nothing below runs then.
+if (process.env.MOVED_TO) { require('./lib/moved'); return; }
+
 const http = require('http');
 const net = require('net');
 const fs = require('fs');
@@ -92,7 +95,7 @@ DEFAULT_CHANNELS.forEach((c) => getChannel(c.name, true, c.desc));
 // Recent transmissions per channel, kept in memory so late joiners can listen back.
 // Free hosting has no disk, so history is cleared whenever the server restarts or sleeps.
 const HISTORY_PER_CHANNEL = 40;
-const HISTORY_MAX_BYTES = 60 * 1024 * 1024;   // ~30 min of audio across all channels
+const HISTORY_MAX_BYTES = Math.max(5, Number(process.env.HISTORY_MB) || 60) * 1024 * 1024;   // ~30 min of audio across all channels at 60 MB (lower it on a small server)
 const HISTORY_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 const MIN_MSG_BYTES = 9600;                   // ~0.3 s at 16 kHz Int16: ignore blips
 // Voice formats. "pcm" = raw 16 kHz Int16 (works everywhere, ~256 kbps). "opus" = Opus packets, ~24 kbps (about 10x less data).
@@ -234,6 +237,21 @@ function leaveChannel(client, ch) {
   if (!ch.isDefault && ch.members.size === 0) channels.delete(ch.name);
 }
 
+// ---- monthly data limit (for hosts that bill outgoing data) ------------------
+// DATA_CAP_GB = the most voice data Roger may SEND in a calendar month (0 or unset = no limit). Every byte of voice, replay and
+// page sent out is counted; the count is saved, so restarts don't reset it. Moderators get a warning at 80%. At 100% nobody can
+// key up until the 1st of next month (listening to what's already playing finishes), so the host bill can't go past the free amount.
+const DATA_CAP = Math.max(0, Number(process.env.DATA_CAP_GB) || 0) * 1e9;
+let dataMonth = '', dataBytes = 0, dataWarned = false, dataDirty = false;
+const monthKey = () => new Date().toISOString().slice(0, 7);
+function countOut(n) {
+  const m = monthKey(); if (m !== dataMonth) { dataMonth = m; dataBytes = 0; dataWarned = false; }
+  dataBytes += n; dataDirty = true;
+  if (DATA_CAP && !dataWarned && dataBytes >= DATA_CAP * 0.8) { dataWarned = true; notifyStaff({ type: 'data_warning', usedGb: +(dataBytes / 1e9).toFixed(2), capGb: DATA_CAP / 1e9 }); console.log('Data use passed 80% of DATA_CAP_GB this month.'); }
+}
+const dataCapped = () => { countOut(0); return !!DATA_CAP && dataBytes >= DATA_CAP; };
+async function saveDataMeter() { if (!dataDirty || !store) return; dataDirty = false; try { await store.setMeta('data_meter', JSON.stringify({ month: dataMonth, bytes: dataBytes, warned: dataWarned })); } catch {} }
+
 // ---- going to sleep when nobody talks ---------------------------------------
 // Free hosting is billed in hours the server is awake, and it only sleeps when NOBODY is connected. People leave Roger open (AFK,
 // in the tray, phones in pockets), which kept it awake around the clock. So: when no voice has gone through for IDLE_MINUTES,
@@ -294,7 +312,11 @@ let SECRET = '';
 // Render's front door, so we use the address Cloudflare itself recorded (cf-connecting-ip, which Cloudflare overwrites on every request),
 // or else the entry the first trusted proxy added (second from the end: "...visitor, cloudflare"), or else the connection's own address.
 const asIp = (s) => { s = String(s || '').trim(); return net.isIP(s) ? s : ''; };
+// On Fly.io there is no Cloudflare in front, so a visitor could fake cf-connecting-ip there: only Fly's own header counts
+// (Fly-Client-IP, which Fly's proxy sets on every request).
+const ON_FLY = !!process.env.FLY_APP_NAME;
 function clientIp(req) {
+  if (ON_FLY) return asIp(req.headers['fly-client-ip']) || req.socket.remoteAddress || '?';
   const cf = asIp(req.headers['cf-connecting-ip']); if (cf) return cf;
   const fwd = String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean);
   const pick = fwd.length >= 2 ? asIp(fwd[fwd.length - 2]) : asIp(fwd[0]);
@@ -397,7 +419,7 @@ const onRequest = async (req, res) => {
       const hdr = { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' };
       if (path.extname(file) === '.html') hdr['Content-Security-Policy'] = cspFor(data.toString('utf8'), req.headers.host);
       res.writeHead(200, hdr);
-      res.end(data);
+      res.end(data); countOut(data.length);
     });
   } catch (e) { console.error('http error:', e.message); if (!res.headersSent) { res.writeHead(500); } res.end(); }
 };
@@ -527,7 +549,7 @@ wss.on('connection', (ws) => {
         if (m.selfDeaf || isDeaf(m, ch)) continue;                       // deafened (by themselves or a moderator): they get no audio, so no data is spent on them
         if (opus && !m.opus) continue;                                   // (can't decode it; the talker is only given Opus when everyone can)
         if (m.ws.bufferedAmount > SLOW_CLIENT_BYTES) continue;           // far behind: skip rather than pile up a backlog and delay everything
-        m.ws.send(out, { binary: true });
+        m.ws.send(out, { binary: true }); countOut(out.length);
       }
       if (client.rec) {
         if (opus) { if (client.rec.frames < MAX_TALK_MS / OPUS_PACKET_MS) { client.rec.chunks.push(Buffer.from(data)); client.rec.bytes += data.length; client.rec.frames += packets; } }
@@ -571,13 +593,15 @@ wss.on('connection', (ws) => {
       if (item.codec === 'opus' && !client.opus) { sendTo(client, { type: 'audio_missing', id: msg.id }); return; }   // (this device can't decode Opus)
       const out = Buffer.allocUnsafe(6 + item.pcm.length);
       out.writeUInt16BE(item.codec === 'opus' ? 0xFFFE : 0xFFFF, 0); out.writeUInt32BE(item.id, 2); item.pcm.copy(out, 6);   // 0xFFFF = raw audio, 0xFFFE = Opus messages
-      ws.send(out, { binary: true });
+      if (dataCapped()) { sendTo(client, { type: 'audio_missing', id: msg.id }); return; }
+      ws.send(out, { binary: true }); countOut(out.length);
     } else if (msg.type === 'leave') {
       const ch = channels.get(String(msg.ch));
       if (ch) { leaveChannel(client, ch); broadcastState(); notifyStaff({ type: 'admin_changed' }); }
     } else if (msg.type === 'ptt_start') {
       const ch = channels.get(String(msg.ch));
       if (!ch || !ch.members.has(client)) return;
+      if (dataCapped()) { sendTo(client, { type: 'data_cap', capGb: DATA_CAP / 1e9 }); return; }
       if (isMuted(client, ch)) { sendTo(client, { type: 'muted', ch: ch.name }); return; }
       if (globalMode !== 'open') {                                       // one at a time across ALL channels: whoever got the air first keeps it
         const holder = floorHolder();
@@ -587,6 +611,7 @@ wss.on('connection', (ws) => {
       grantFloor(ch, client);
       broadcastState();
     } else if (msg.type === 'ptt_wait') {
+      if (dataCapped()) { sendTo(client, { type: 'data_cap', capGb: DATA_CAP / 1e9 }); return; }
       // "I want the floor as soon as it's free": joins the line, and is granted automatically when it's their turn.
       const ch = channels.get(String(msg.ch));
       if (!ch || !ch.members.has(client) || ch.talkers.has(client)) return;
@@ -741,7 +766,10 @@ async function main() {
   else console.log(`Admin account ready (${boot}).`);
 
   server.listen(PORT, () => console.log(`Roger listening on :${PORT}`));
-  const bye = async () => { try { await store.close(); } catch {} process.exit(0); };
+  try { const d = JSON.parse(store.meta.data_meter || '{}'); if (d.month === monthKey()) { dataMonth = d.month; dataBytes = Number(d.bytes) || 0; dataWarned = !!d.warned; } } catch {}
+  setInterval(saveDataMeter, 60_000).unref();
+  if (DATA_CAP) console.log(`Monthly data limit: ${DATA_CAP / 1e9} GB (used so far this month: ${(dataBytes / 1e9).toFixed(4)} GB).`);
+  const bye = async () => { try { await saveDataMeter(); await store.close(); } catch {} process.exit(0); };
   process.on('SIGTERM', bye); process.on('SIGINT', bye);
 }
 main().catch((e) => { console.error('Failed to start:', e); process.exit(1); });

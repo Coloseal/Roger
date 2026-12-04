@@ -30,8 +30,8 @@ import java.util.ArrayList;
 /** Roger for Android: the live Roger page in a full-screen WebView, with mic access, a keep-alive service,
  *  a floating talk button over other apps, and an optional volume-down talk key. */
 public class MainActivity extends Activity {
-    static final String HOME = "https://roger-oa70.onrender.com/";
-    static final String HOST = "roger-oa70.onrender.com";
+    static final String HOME = "https://coloseal-roger.fly.dev/";
+    static final String HOST = "coloseal-roger.fly.dev";
     static final int REQ_PERMS = 7;
 
     static MainActivity current;      // the live activity, used by the floating button
