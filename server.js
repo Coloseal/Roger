@@ -132,7 +132,7 @@ function finalizeRecording(client) {
   const item = { id: nextMsgId++, ch: rec.ch.name, from: client.name, ts: rec.ts, ms: opus ? rec.frames * OPUS_PACKET_MS : Math.round(pcm.length / 32), codec: rec.codec || 'pcm', pcm };
   addHistory(item);
   const msg = JSON.stringify({ type: 'history_add', ch: item.ch, item: metaOf(item) });
-  for (const m of rec.ch.members) if (m.ws.readyState === 1) m.ws.send(msg);
+  for (const m of rec.ch.members) sendText(m, msg);
 }
 
 const cleanName = (s, max) =>
@@ -179,14 +179,38 @@ function floorInfo() {
   const h = floorHolder(); if (!h || !h.talkingIn) return null;
   return { id: h.id, name: h.name, ch: h.talkingIn.name };
 }
-function broadcastState() {
-  const floor = floorInfo();
-  const pub = JSON.stringify({ type: 'state', channels: snapshot(false), floor, mode: globalMode });
-  const staff = JSON.stringify({ type: 'state', channels: snapshot(true), floor, mode: globalMode });
-  for (const c of clients.values()) if (c.user && c.ws.readyState === 1) c.ws.send(isStaff(c) ? staff : pub);
+// The full picture (every channel with everyone in it) is big, and it goes to everyone. So changes that happen within a few
+// hundredths of a second are merged into one message, and when only "who is talking" changed (every key press) a tiny "air" message is
+// sent instead. Apps that don't know the "air" message (older pages) still get the full picture.
+let statePending = null;                                      // null = nothing waiting, 'air' = only the talkers changed, 'full' = anything else
+function scheduleState(kind) {
+  if (statePending === null) setTimeout(flushState, 25);
+  if (statePending !== 'full') statePending = kind;
+}
+const broadcastState = () => scheduleState('full');
+const broadcastAir = () => scheduleState('air');
+function flushState() {
+  const kind = statePending; statePending = null;
+  const floor = floorInfo(), full = {}; let air = null;
+  for (const c of clients.values()) {
+    if (!c.user || c.ws.readyState !== 1) continue;
+    if (kind === 'air' && c.air) {
+      if (!air) { const t = {}; for (const ch of channels.values()) if (ch.talkers.size) t[ch.id] = [...ch.talkers].map((x) => x.id); air = JSON.stringify({ type: 'air', t, floor }); }
+      sendText(c, air);
+    } else {
+      const staff = isStaff(c);
+      sendText(c, full[staff] || (full[staff] = JSON.stringify({ type: 'state', channels: snapshot(staff), floor, mode: globalMode })));
+    }
+  }
 }
 
-const sendTo = (c, obj) => { if (c.ws.readyState === 1) c.ws.send(JSON.stringify(obj)); };
+function sendText(c, text) { if (c.ws.readyState === 1) { c.ws.send(text); countOut(text.length); } }
+const sendTo = (c, obj) => { if (c.ws.readyState === 1) sendText(c, JSON.stringify(obj)); };
+// Ends a connection. From this moment nothing it still sends is obeyed (see onMessage), and an app that ignores the close is cut off.
+function endConnection(c, code, reason) {
+  try { c.ws.close(code, reason); } catch {}
+  setTimeout(() => { try { c.ws.terminate(); } catch {} }, 3000).unref();
+}
 function notifyStaff(obj) { for (const c of clients.values()) if (isStaff(c)) sendTo(c, obj); }
 
 // Gives a client the floor and starts recording their message.
@@ -201,7 +225,7 @@ function grantFloor(ch, client) {
   client.rec = { ch, chunks: [], bytes: 0, frames: 0, ts: Date.now(), codec };
   clearTimeout(client.talkTimer);
   client.talkTimer = setTimeout(() => {                         // nobody can hold the channel forever
-    if (ch.talkers.has(client)) { releaseFloor(ch, client); sendTo(client, { type: 'timeout', ch: ch.name }); broadcastState(); }
+    if (ch.talkers.has(client)) { releaseFloor(ch, client); sendTo(client, { type: 'timeout', ch: ch.name }); broadcastAir(); }
   }, MAX_TALK_MS);
   sendTo(client, { type: 'granted', ch: ch.name, codec });
 }
@@ -226,7 +250,7 @@ function releaseFloor(ch, client, noServe) {
   ch.talkers.delete(client);
   client.talkingIn = null;
   finalizeRecording(client);
-  if (!noServe && serveWaiters()) broadcastState();
+  if (!noServe && serveWaiters()) broadcastAir();
 }
 
 function leaveChannel(client, ch) {
@@ -239,7 +263,7 @@ function leaveChannel(client, ch) {
 
 // ---- monthly data limit (for hosts that bill outgoing data) ------------------
 // DATA_CAP_GB = the most voice data Roger may SEND in a calendar month (0 or unset = no limit). Every byte of voice, replay and
-// page sent out is counted; the count is saved, so restarts don't reset it. Moderators get a warning at 80%. At 100% nobody can
+// status message sent out is counted; the count is saved, so restarts don't reset it. Moderators get a warning at 80%. At 100% nobody can
 // key up until the 1st of next month (listening to what's already playing finishes), so the host bill can't go past the free amount.
 const DATA_CAP = Math.max(0, Number(process.env.DATA_CAP_GB) || 0) * 1e9;
 let dataMonth = '', dataBytes = 0, dataWarned = false, dataDirty = false;
@@ -268,7 +292,7 @@ const OUTDATED_TEXT = 'Roger was updated. Restart Roger to continue (Windows app
 function putToSleep(c, reason, by) {
   if (c.user) sleptAt.set(c.user.id, Date.now());
   sendTo(c, { type: 'sleep', reason, by, minutes: Math.round(IDLE_MS / 60_000) });
-  try { c.ws.close(reason === 'mod' ? 4011 : 4010, reason === 'mod' ? 'disconnected by a moderator' : 'idle'); } catch {}
+  endConnection(c, reason === 'mod' ? 4011 : 4010, reason === 'mod' ? 'disconnected by a moderator' : 'idle');
 }
 function idleCheck() {
   const signedIn = [...clients.values()].filter((c) => c.user);
@@ -289,7 +313,7 @@ function idleCheck() {
 function disconnectUser(userId, reason) {
   for (const c of [...clients.values()]) if (c.user && c.user.id === userId) {
     sendTo(c, { type: 'kicked_app', reason });
-    try { c.ws.close(4001, reason); } catch {}
+    endConnection(c, 4001, reason);
   }
 }
 
@@ -311,6 +335,13 @@ let SECRET = '';
 // the per-address login limit useless (every attempt could claim to come from a new address). Roger runs behind Cloudflare and
 // Render's front door, so we use the address Cloudflare itself recorded (cf-connecting-ip, which Cloudflare overwrites on every request),
 // or else the entry the first trusted proxy added (second from the end: "...visitor, cloudflare"), or else the connection's own address.
+// An IPv6 visitor owns a whole block of addresses (a /64), so limits count the block, not each address in it.
+function ipKey(ip) {
+  if (net.isIP(ip) !== 6 || /^::ffff:/i.test(ip)) return ip;
+  const [a, b = ''] = ip.split('::'), left = a ? a.split(':') : [], right = b ? b.split(':') : [];
+  const full = ip.includes('::') ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right] : left;
+  return full.slice(0, 4).map((x) => parseInt(x, 16) || 0).join(':') + '/64';
+}
 const asIp = (s) => { s = String(s || '').trim(); return net.isIP(s) ? s : ''; };
 // On Fly.io there is no Cloudflare in front, so a visitor could fake cf-connecting-ip there: only Fly's own header counts
 // (Fly-Client-IP, which Fly's proxy sets on every request).
@@ -349,17 +380,22 @@ async function handleLogin(req, res) {
   let body;
   try { body = JSON.parse(await readBody(req)); } catch { return json(res, 400, { ok: false, error: 'Bad request.' }); }
   const username = String(body.username || '').trim().slice(0, 40), password = String(body.password || '').slice(0, 200);
-  const ip = clientIp(req), kUser = 'u:' + username.toLowerCase(), kIp = 'ip:' + ip;
+  const ip = clientIp(req), kUser = 'u:' + username.toLowerCase(), kIp = 'ip:' + ipKey(ip);
   const a = loginLimiter.check(kUser), b = ipLimiter.check(kIp);
   if (!a.ok || !b.ok) return json(res, 429, { ok: false, error: `Too many attempts. Try again in ${Math.max(a.wait, b.wait)} seconds.` });
   // Checking a password is deliberately slow (that is what protects the hashes), so only a few run at once; the rest wait in line.
   // Without this, a flood of sign-in attempts could keep the whole server busy.
   try { await loginSlot(); } catch { return json(res, 503, { ok: false, error: 'Roger is busy right now. Try again in a few seconds.' }); }
   let r;
-  try { r = await accounts.authenticate(username, password); } finally { loginDone(); }
+  try {
+    // Look again now that it's our turn: many guesses sent at the same moment all passed the first check before any had failed.
+    const a2 = loginLimiter.check(kUser), b2 = ipLimiter.check(kIp);
+    if (!a2.ok || !b2.ok) return json(res, 429, { ok: false, error: `Too many attempts. Try again in ${Math.max(a2.wait, b2.wait)} seconds.` });
+    r = await accounts.authenticate(username, password);
+    if (!r.ok && r.error === 'bad_credentials') { loginLimiter.fail(kUser); ipLimiter.fail(kIp); }
+  } finally { loginDone(); }
   if (!r.ok) {
     if (r.error === 'bad_credentials') {
-      loginLimiter.fail(kUser); ipLimiter.fail(kIp);
       await new Promise((ok) => setTimeout(ok, 400));                  // slows down guessing
       return json(res, 401, { ok: false, error: 'Wrong username or password.' });
     }
@@ -374,9 +410,12 @@ async function handleLogin(req, res) {
 // Content-Security-Policy for the Roger page. The page has one inline <script>; instead of allowing all inline scripts, the policy
 // names that exact script by its hash (computed from the file being served, so it can never go out of step), which blocks any
 // script an attacker might manage to inject. Everything else may only come from this server.
-function cspFor(html, host) {
+function scriptHashes(html) {
   const hashes = [];
-  if (html) for (const m of html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)) hashes.push(`'sha256-${crypto.createHash('sha256').update(m[1], 'utf8').digest('base64')}'`);
+  for (const m of html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)) hashes.push(`'sha256-${crypto.createHash('sha256').update(m[1], 'utf8').digest('base64')}'`);
+  return hashes;
+}
+function cspFor(hashes, host) {
   const h = String(host || '').replace(/[^a-zA-Z0-9.:\-\[\]]/g, '');
   return [
     "default-src 'self'",
@@ -390,6 +429,30 @@ function cspFor(html, host) {
     "font-src 'self' data:",
     "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
   ].join('; ');
+}
+
+// The few files of the website are read once at start and served from memory. Only these exact files can ever be served.
+const FILES = new Map();
+(function load(dir, base) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, e.name), url = base + e.name;
+    if (e.isDirectory()) { load(full, url + '/'); continue; }
+    const data = fs.readFileSync(full), ext = path.extname(e.name);
+    FILES.set(url, { data, type: MIME[ext] || 'application/octet-stream', tag: crypto.createHash('sha256').update(data).digest('base64url').slice(0, 22), scripts: ext === '.html' ? scriptHashes(data.toString('utf8')) : null });
+  }
+})(PUBLIC, '/');
+// Downloads cost data too, and anyone on the internet can ask for them. Per address: 15 MB at once (about 90 page loads), then 15 MB an
+// hour. For everyone together: 1 GB a day. Pages the browser already has cost almost nothing. (Kept apart from the voice allowance, so
+// nobody outside can use that up.)
+const DOWNLOAD_RATE = { cap: 15e6, perSec: 15e6 / 3600 }, DOWNLOAD_DAY = 1e9;
+const downloads = new Map(); let downDay = '', downBytes = 0;
+function mayDownload(ip, bytes) {
+  const day = new Date().toISOString().slice(0, 10); if (day !== downDay) { downDay = day; downBytes = 0; }
+  if (downBytes + bytes > DOWNLOAD_DAY) return false;
+  let b = downloads.get(ip);
+  if (!b) { if (downloads.size >= 5000) downloads.delete(downloads.keys().next().value); b = { tokens: DOWNLOAD_RATE.cap, last: Date.now() }; downloads.set(ip, b); }
+  if (!takeToken(b, bytes, DOWNLOAD_RATE)) return false;
+  downBytes += bytes; return true;
 }
 
 const onRequest = async (req, res) => {
@@ -411,16 +474,14 @@ const onRequest = async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
     let rel = '/index.html';
     if (url.pathname !== '/') { try { rel = decodeURIComponent(url.pathname); } catch { res.writeHead(400); return res.end(); } }
-    if (rel.includes('\0')) { res.writeHead(400); return res.end(); }
-    const file = path.normalize(path.join(PUBLIC, rel));
-    if (file !== PUBLIC && !file.startsWith(PUBLIC + path.sep)) { res.writeHead(403); return res.end(); }   // (with the separator, a folder like "public-old" next to it can't match)
-    fs.readFile(file, (err, data) => {
-      if (err) { res.writeHead(404); return res.end('Not found'); }
-      const hdr = { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' };
-      if (path.extname(file) === '.html') hdr['Content-Security-Policy'] = cspFor(data.toString('utf8'), req.headers.host);
-      res.writeHead(200, hdr);
-      res.end(data); countOut(data.length);
-    });
+    const f = FILES.get(rel);
+    if (!f) { res.writeHead(404); return res.end('Not found'); }
+    const hdr = { 'Content-Type': f.type, 'Cache-Control': 'no-cache', ETag: `W/"${f.tag}"` };
+    if (f.scripts) hdr['Content-Security-Policy'] = cspFor(f.scripts, req.headers.host);
+    const known = String(req.headers['if-none-match'] || '').includes(f.tag);
+    if (!mayDownload(ipKey(clientIp(req)), known || req.method === 'HEAD' ? 500 : f.data.length)) { res.writeHead(429, { 'Retry-After': '600' }); return res.end('Too many downloads. Try again later.'); }
+    if (known) { res.writeHead(304, hdr); return res.end(); }
+    res.writeHead(200, hdr); res.end(req.method === 'HEAD' ? undefined : f.data);
   } catch (e) { console.error('http error:', e.message); if (!res.headersSent) { res.writeHead(500); } res.end(); }
 };
 const server = http.createServer((req, res) => {
@@ -453,7 +514,7 @@ async function handleHello(client, msg) {
   const name =cleanName(msg.name, MAX_NAME) || cleanName(user.lastCallsign, MAX_NAME) || cleanName(user.username, MAX_NAME);
   if (callsignTaken(name, client, user.id)) { sendTo(client, { type: 'error', code: 'callsign_taken', name }); return; }
   disconnectUser(user.id, 'signed_in_elsewhere');                      // one live session per account (no sharing logins)
-  client.user = user; client.name = name; user.lastCallsign = name;
+  client.user = user; client.name = name; client.air = !!msg.air; user.lastCallsign = name;
   // Someone (re)connecting gets at least 5 minutes before an idle sleep, but an app that reconnects by itself can't keep Roger awake forever.
   lastVoiceAt = Math.max(lastVoiceAt, Date.now() - IDLE_MS + RECONNECT_GRACE_MS);
   if (Date.now() - lastVoiceAt < IDLE_MS - IDLE_WARN_MS) idleWarned = false;
@@ -506,7 +567,9 @@ async function handleAdmin(client, msg) {
 //  - audio: a steady 128 KB a second (real voice is 32 KB a second uncompressed, far less compressed), with room for a 384 KB burst
 //  - at most 24 channels per person, and at most 150 connections that haven't signed in yet
 const MSG_RATE = { cap: 60, perSec: 30 }, BYTE_RATE = { cap: 384 * 1024, perSec: 128 * 1024 };
-const MAX_CHANNELS_PER_USER = 24, MAX_UNSIGNED = 150;
+const MAX_CHANNELS_PER_USER = 24, MAX_UNSIGNED = 150, MAX_UNSIGNED_PER_IP = 30;
+// Replays: up to 12 MB at once, then 200 KB a second (a full minute of uncompressed talk is 1.9 MB; compressed, about 0.2 MB)
+const REPLAY_RATE = { cap: 12e6, perSec: 200e3 }, REPLAY_BACKLOG = 6e6;
 function takeToken(bucket, cost, rate) {
   const now = Date.now();
   bucket.tokens = Math.min(rate.cap, bucket.tokens + (now - bucket.last) * rate.perSec / 1000); bucket.last = now;
@@ -519,16 +582,18 @@ function strike(client) {                                       // too many over
   if (++client.strikes > 300) { try { client.ws.close(4008, 'too fast'); } catch {} }
 }
 
-wss.on('connection', (ws) => {
-  let unsigned = 0; for (const c of clients.values()) if (!c.user) unsigned++;
-  if (unsigned >= MAX_UNSIGNED) { try { ws.close(1013, 'busy'); } catch {} return; }
-  const client = { id: nextClientId++, name: '', user: null, ws, channels: new Set(), talkingIn: null, alive: true,
+wss.on('connection', (ws, req) => {
+  const ip = ipKey(clientIp(req)); let unsigned = 0, mine = 0;
+  for (const c of clients.values()) if (!c.user) { unsigned++; if (c.ip === ip) mine++; }
+  if (unsigned >= MAX_UNSIGNED || mine >= MAX_UNSIGNED_PER_IP) { try { ws.close(1013, 'busy'); } catch {} return; }
+  const client = { id: nextClientId++, name: '', user: null, ws, ip, replay: { tokens: REPLAY_RATE.cap, last: Date.now() }, channels: new Set(), talkingIn: null, alive: true,
     rlMsg: { tokens: MSG_RATE.cap, last: Date.now() }, rlBytes: { tokens: BYTE_RATE.cap, last: Date.now() } };
   clients.set(client.id, client);
   const authTimer = setTimeout(() => { if (!client.user) { try { ws.close(4000, 'no sign-in'); } catch {} } }, 15_000);
   ws.on('pong', () => { client.alive = true; });
 
   const onMessage = async (data, isBinary) => {
+    if (ws.readyState !== 1) return;                                   // already being disconnected (kicked, removed, disabled ...): obey nothing more
     // Binary = one chunk of 16 kHz mono Int16 PCM from the current talker.
     if (isBinary) {
       const ch = client.talkingIn;
@@ -591,9 +656,9 @@ wss.on('connection', (ws) => {
       const item = history.find((h) => h.id === msg.id);
       if (!item || ![...client.channels].some((c) => c.name === item.ch) || isDeaf(client, channels.get(item.ch))) { sendTo(client, { type: 'audio_missing', id: msg.id }); return; }   // (deafened = no replays either)
       if (item.codec === 'opus' && !client.opus) { sendTo(client, { type: 'audio_missing', id: msg.id }); return; }   // (this device can't decode Opus)
+      if (dataCapped() || ws.bufferedAmount > REPLAY_BACKLOG || !takeToken(client.replay, item.pcm.length, REPLAY_RATE)) { sendTo(client, { type: 'audio_missing', id: msg.id }); return; }
       const out = Buffer.allocUnsafe(6 + item.pcm.length);
       out.writeUInt16BE(item.codec === 'opus' ? 0xFFFE : 0xFFFF, 0); out.writeUInt32BE(item.id, 2); item.pcm.copy(out, 6);   // 0xFFFF = raw audio, 0xFFFE = Opus messages
-      if (dataCapped()) { sendTo(client, { type: 'audio_missing', id: msg.id }); return; }
       ws.send(out, { binary: true }); countOut(out.length);
     } else if (msg.type === 'leave') {
       const ch = channels.get(String(msg.ch));
@@ -609,7 +674,7 @@ wss.on('connection', (ws) => {
       }
       client.wantCodec = msg.codec === 'opus' ? 'opus' : 'pcm';
       grantFloor(ch, client);
-      broadcastState();
+      broadcastAir();
     } else if (msg.type === 'ptt_wait') {
       if (dataCapped()) { sendTo(client, { type: 'data_cap', capGb: DATA_CAP / 1e9 }); return; }
       // "I want the floor as soon as it's free": joins the line, and is granted automatically when it's their turn.
@@ -618,14 +683,14 @@ wss.on('connection', (ws) => {
       if (isMuted(client, ch)) { sendTo(client, { type: 'muted', ch: ch.name }); return; }
       client.wantCodec = msg.codec === 'opus' ? 'opus' : 'pcm';
       unqueue(client); floorLine.push({ c: client, ch });                // one place in the shared line (asking again moves you to the channel you asked on)
-      serveWaiters(); broadcastState();
+      serveWaiters(); broadcastAir();
     } else if (msg.type === 'ptt_unwait') {
       unqueue(client);
     } else if (msg.type === 'still_here') {                              // "Stay connected" after the going-to-sleep warning
       lastVoiceAt = Date.now(); idleWarned = false;
       for (const c of clients.values()) if (c.user) sendTo(c, { type: 'idle_cancel', by: client.name });
     } else if (msg.type === 'ptt_end') {
-      if (client.talkingIn) { releaseFloor(client.talkingIn, client); broadcastState(); }
+      if (client.talkingIn) { releaseFloor(client.talkingIn, client); broadcastAir(); }
 
     } else if (msg.type === 'set_callsign') {
       const name = cleanName(msg.name, MAX_NAME);
@@ -639,7 +704,9 @@ wss.on('connection', (ws) => {
     } else if (msg.type === 'change_password') {
       const key = 'pw:' + client.user.id, lim = pwLimiter.check(key);
       if (!lim.ok) { sendTo(client, { type: 'password_result', ok: false, error: `Too many tries. Wait ${lim.wait} seconds.` }); return; }
-      const r = await accounts.changeOwnPassword(client.user, String(msg.current || ''), String(msg.next || ''));
+      if (client.pwBusy) return;                                       // one try at a time, so a burst can't slip past the limit
+      client.pwBusy = true;
+      let r; try { r = await accounts.changeOwnPassword(client.user, String(msg.current || '').slice(0, 200), String(msg.next || '').slice(0, 200)); } finally { client.pwBusy = false; }
       if (!r.ok) pwLimiter.fail(key); else pwLimiter.success(key);
       sendTo(client, r.ok ? { type: 'password_result', ok: true, token: mintToken(client.user) } : { type: 'password_result', ok: false, error: r.error });
 
@@ -700,7 +767,7 @@ wss.on('connection', (ws) => {
       store.saveUser(target.user).catch(() => {});
       sendTo(target, { type: 'kicked_app', reason: 'kicked', by: client.name });
       store.addAudit(client.user.username, 'kicked_from_app', target.user.username);
-      try { target.ws.close(4001, 'kicked'); } catch {}
+      endConnection(target, 4001, 'kicked');
       notifyStaff({ type: 'admin_changed' });
 
     } else if (msg.type === 'admin') {
@@ -742,7 +809,7 @@ setInterval(() => {
   }
   let lifted = false;
   for (const [k, r] of restrictions) if (r.until < now) { restrictions.delete(k); lifted = true; }     // a mute / deafen that has run its 12 hours
-  if (changed || lifted) broadcastState();
+  if (lifted) broadcastState(); else if (changed) broadcastAir();
   for (const [k, until] of bans) if (until < now) bans.delete(k);
   for (const [k, t] of sleptAt) if (now - t > 10 * 60_000) sleptAt.delete(k);
   idleCheck();
