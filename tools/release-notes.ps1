@@ -24,7 +24,7 @@ try { $apkVer = (Get-Content (Join-Path $root 'public\android-version.json') -Ra
 
 # Windows Defender scan (detect only). Skipped quietly if Defender isn't available on this PC.
 function Scan($path) {
-  $mp = Get-ChildItem 'C:\ProgramData\Microsoft\Windows Defender\Platform' -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+  $mp = Get-ChildItem 'C:\ProgramData\Microsoft\Windows Defender\Platform' -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName 'MpCmdRun.exe') } | Sort-Object Name -Descending | Select-Object -First 1
   if (-not $mp) { return 'not scanned (Defender not found)' }
   $out = & (Join-Path $mp.FullName 'MpCmdRun.exe') -Scan -ScanType 3 -File $path -DisableRemediation 2>&1 | Out-String
   if ($out -match 'found no threats') { return 'clean' }
