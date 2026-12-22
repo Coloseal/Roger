@@ -4,13 +4,14 @@
 // RegisterHotKey only reports key presses, so the global key is press-to-talk / press-again-to-stop.
 // (Holding Space inside the app window is still true hold-to-talk.)
 
-const { app, BrowserWindow, ipcMain, session, shell, Menu, net, globalShortcut, screen, Tray, dialog, nativeImage, systemPreferences } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, Menu, net, globalShortcut, screen, Tray, dialog, nativeImage, nativeTheme, systemPreferences } = require('electron');
 const IS_MAC = process.platform === 'darwin';
 const IS_LINUX = process.platform === 'linux';
 // Linux has two display systems. On the older one (X11) an app can check whether a key is still held; on the newer one (Wayland)
 // it can't, and global keys go through the desktop's "global shortcuts" service, which only reports presses.
 const IS_WAYLAND = IS_LINUX && (process.env.XDG_SESSION_TYPE === 'wayland' || !!process.env.WAYLAND_DISPLAY);
 const path = require('path');
+nativeTheme.themeSource = 'dark';                                  // a dark title bar to match, whatever the computer's own theme is
 const fs = require('fs');
 if (IS_LINUX) app.commandLine.appendSwitch('enable-features', 'GlobalShortcutsPortal');   // global keys on Wayland (must be set before startup)
 // Where updates are only announced, not installed: the Mac (unsigned apps can't self-update) and a Linux package install
@@ -328,10 +329,10 @@ function updSplash(text) {
     if (!updWin || updWin.isDestroyed()) {
       updWin = new BrowserWindow({ width: 380, height: 120, frame: false, resizable: false, movable: true, alwaysOnTop: true, center: true, skipTaskbar: false, show: false, backgroundColor: '#0a0e14', title: 'Updating Roger' });
       updWin.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(
-        '<body style="margin:0;background:#0a0e14;color:#cfd8e3;font-family:Segoe UI,sans-serif;display:flex;flex-direction:column;justify-content:center;height:100vh;padding:0 26px;box-sizing:border-box;border:1px solid #2a384c">' +
-        '<div style="font-size:17px;font-weight:600;color:#7ee787">Updating Roger</div>' +
+        '<body style="margin:0;background:#0a0e14;color:#9aa8ba;font-family:Segoe UI,sans-serif;display:flex;flex-direction:column;justify-content:center;height:100vh;padding:0 26px;box-sizing:border-box;border:1px solid #1b2532">' +
+        '<div style="font-size:17px;font-weight:600;color:#e9eff6">Updating Roger</div>' +
         '<div id="t" style="margin-top:6px;font-size:13px"></div>' +
-        '<div style="margin-top:12px;height:6px;background:#1d2735;border-radius:3px;overflow:hidden"><div id="b" style="height:100%;width:0;background:#7ee787"></div></div></body>'));
+        '<div style="margin-top:12px;height:6px;background:#1d2735;border-radius:3px;overflow:hidden"><div id="b" style="height:100%;width:0;background:#4da3ff;transition:width .2s"></div></div></body>'));
       updWin.once('ready-to-show', () => updWin && !updWin.isDestroyed() && updWin.show());
     }
     const pct = Math.max(0, Math.min(100, text.pct || 0));
@@ -455,11 +456,24 @@ async function loadClient() {
   if (win && !win.isDestroyed()) win.loadURL(SERVER_URL);
 }
 
+// Roger opens where you left it, at the size you left it, as long as that spot is still on one of your screens.
+function savedBounds() {
+  const b = settings.bounds; if (!b || ![b.x, b.y, b.width, b.height].every(Number.isInteger)) return {};
+  const size = { width: Math.max(320, Math.min(b.width, 4000)), height: Math.max(440, Math.min(b.height, 3000)) };
+  const seen = screen.getAllDisplays().some(({ workArea: a }) => b.x + size.width - 80 > a.x && b.x + 80 < a.x + a.width && b.y >= a.y - 10 && b.y + 40 < a.y + a.height);
+  return seen ? { ...size, x: b.x, y: b.y } : size;
+}
+let boundsTimer = 0;
+function rememberBounds() {
+  clearTimeout(boundsTimer);
+  boundsTimer = setTimeout(() => { if (win && !win.isDestroyed() && !win.isMinimized()) { settings.bounds = win.getNormalBounds(); saveSettings(); } }, 600);
+}
+
 function createWindow() {
   win = new BrowserWindow({
     // Started by Windows at login (--hidden): go straight to the tray instead of popping up over whatever you're doing.
     show: !(process.argv.includes('--hidden') && closeToTray() && tray),
-    width: 400, height: 680, minWidth: 320, minHeight: 440,
+    width: 400, height: 680, ...savedBounds(), minWidth: 320, minHeight: 440,
     backgroundColor: '#0a0e14', title: 'Roger', icon: path.join(__dirname, 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -494,6 +508,7 @@ function createWindow() {
       }
     } else { quitApp(); }                             // not using the tray: closing the window really quits
   });
+  win.on('resize', rememberBounds); win.on('move', rememberBounds);
   win.on('session-end', () => { quitting = true; });     // Windows is shutting down / logging off: don't block it
   win.on('closed', () => { win = null; });
   win.webContents.on('did-finish-load', () => sendToWin('update-state', updState));   // (re)show update status after each page load

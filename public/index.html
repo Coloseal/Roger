@@ -13,530 +13,631 @@
 <meta name="apple-mobile-web-app-title" content="Roger">
 <title>Roger</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a0e14'/%3E%3Crect x='3' y='3' width='58' height='58' rx='12' fill='none' stroke='%231f8fff' stroke-width='5'/%3E%3Ctext x='32' y='45' font-family='Arial,sans-serif' font-weight='700' font-size='38' text-anchor='middle' fill='%23e8eef6'%3ER%3C/text%3E%3C/svg%3E">
+<link rel="preload" as="font" type="font/woff2" href="/fonts/figtree.woff2" crossorigin>
 <style>
+  @font-face { font-family: Figtree; font-weight: 300 900; font-display: swap; src: url(/fonts/figtree.woff2) format("woff2"); }
+  /* What the colours mean, everywhere (the same as the on-screen overlay in the desktop app):
+     green = you are on air · amber = someone else has the air · blue = ready / selected · red = blocked, muted, or destructive */
   :root {
-    --bg: #0a0e14; --panel: #0e141c; --panel2: #131b26; --line: #1d2735; --line2: #2a384c;
-    --text: #e8eef6; --dim: #8794a6; --accent: #1f8fff; --accent-dim: #0f3a66;
-    --green: #2fd08a; --amber: #f5b335; --red: #f26d6d;
-    --mono: ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+    --bg: #0a0e14; --s1: #0f151d; --s2: #151d28; --s3: #1d2836; --line: #1b2532; --line2: #2b394b;
+    --text: #e9eff6; --dim: #9aa8ba; --faint: #708095;
+    --accent: #4da3ff; --green: #3ddc97; --amber: #ffb84d; --red: #ff7272;
+    --t-accent: #10253c; --t-green: #0d2b20; --t-amber: #2d210d; --t-red: #311a1d;
+    --font: Figtree, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --ease: cubic-bezier(.2,.8,.2,1); --pad: 16px; --r: 12px;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
-    font: 14px/1.4 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 15px/1.4 var(--font); -webkit-font-smoothing: antialiased; }
   body { overflow: hidden; }
   button, input, select { font: inherit; color: inherit; }
-  button { cursor: pointer; }
+  button { cursor: pointer; border: 0; background: none; padding: 0; }
+  button:disabled { cursor: default; opacity: .4; }
   .hidden { display: none !important; }
-  h2, h3 { margin: 0; font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+  :focus { outline: none; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  ::selection { background: var(--accent); color: #04101e; }
+  * { scrollbar-width: thin; scrollbar-color: var(--s3) transparent; }
+  .ic { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  h2, h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--dim); }
+  p { margin: 0; }
 
-  /* ---- login ---- */
-  #login { height: 100%; display: grid; place-items: center; padding: 16px; overflow-y: auto; }
-  .card { width: 100%; max-width: 340px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
-  .card h1 { margin: 0; font-size: 20px; display: flex; align-items: center; gap: 10px; }
-  .card p { color: var(--dim); margin: 6px 0 14px; font-size: 13px; }
-  label { display: block; font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); margin: 10px 0 4px; }
-  input[type=text], input[type=password], select { width: 100%; padding: 9px 10px; background: var(--bg); border: 1px solid var(--line2); border-radius: 8px; outline: none; }
-  input[type=text]:focus, input[type=password]:focus, select:focus { border-color: var(--accent); }
-  select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--dim) 50%), linear-gradient(135deg, var(--dim) 50%, transparent 50%); background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 28px; }
-  .btn { width: 100%; margin-top: 14px; padding: 11px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font-weight: 600; }
-  .btn:hover { filter: brightness(1.1); }
-  .err { color: var(--red); margin-top: 8px; min-height: 1.3em; font-size: 13px; }
-  .setupwarn { background: #2a2110; border: 1px solid #5a4514; color: #ffd98a; border-radius: 8px; padding: 8px 10px; font-size: 12px; margin-bottom: 8px; }
-  .toast { position: fixed; top: 54px; left: 50%; transform: translateX(-50%); max-width: 92%; z-index: 30; padding: 9px 14px; border-radius: 10px; background: #2a1517; border: 1px solid var(--red); color: #ffd0d0; font-size: 13px; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
-  .toast.info { background: #0f2a1f; border-color: #1c5b43; color: #bff3da; }
-  .logo { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; border: 2px solid var(--accent); background: #0c121a; font-weight: 800; font-size: 14px; line-height: 1; flex: none; }
-  .card h1 .logo { width: 30px; height: 30px; font-size: 18px; border-radius: 9px; }
+  /* ---- fields and buttons ---- */
+  label { display: block; font-size: 13px; font-weight: 500; color: var(--dim); margin: 14px 0 6px; }
+  input[type=text], input[type=password], select { width: 100%; height: 40px; padding: 0 12px; background: var(--bg); border: 1px solid var(--line2); border-radius: 10px; transition: border-color .15s, box-shadow .15s; }
+  input::placeholder { color: var(--faint); }
+  input[type=text]:hover, input[type=password]:hover, select:hover { border-color: #3d4f66; }
+  input[type=text]:focus, input[type=password]:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(77,163,255,.18); outline: none; }
+  select { appearance: none; cursor: pointer; text-overflow: ellipsis; padding-right: 34px; background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239aa8ba' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E") right 9px center / 18px no-repeat; }
+  select option { background: var(--s2); }
+  .btn { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; height: 46px; margin-top: 20px; border-radius: 11px; background: var(--accent); color: #04101e; font-weight: 600; font-size: 16px; transition: background .15s, transform .1s; }
+  .btn:hover { background: #6db4ff; } .btn:active { transform: scale(.985); }
+  .btn.wait { pointer-events: none; background: var(--s3); color: var(--text); }
+  .btn.wait::before { content: ""; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--faint); border-top-color: var(--text); animation: spin .8s linear infinite; }
+  .ghost, .mini { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 38px; padding: 0 14px; border-radius: 10px; background: var(--s3); font-weight: 500; font-size: 14px; white-space: nowrap; transition: background .15s, color .15s, transform .1s; }
+  .mini { height: 32px; padding: 0 11px; border-radius: 8px; font-size: 13px; }
+  .ghost:hover:not(:disabled), .mini:hover { background: #283649; } .ghost:active, .mini:active { transform: scale(.97); }
+  .ghost.pri { background: var(--accent); color: #04101e; font-weight: 600; } .ghost.pri:hover { background: #6db4ff; }
+  .ghost.sel { background: var(--t-accent); color: var(--accent); }
+  .mini.dng { background: transparent; color: var(--red); } .mini.dng:hover { background: var(--t-red); }
+  .icb { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; color: var(--dim); transition: background .15s, color .15s; flex: none; }
+  .icb:hover { background: var(--s2); color: var(--text); } .icb.on { background: var(--s3); color: var(--text); }
+  .icb .tx { display: none; }
+  .linkbtn { display: block; width: 100%; margin-top: 14px; padding: 6px; color: var(--dim); font-size: 14px; border-radius: 8px; } .linkbtn:hover { color: var(--text); }
+  kbd { display: inline-block; background: var(--s3); border-radius: 6px; padding: 2px 8px; font: 600 12px/1.5 var(--font); color: var(--text); white-space: nowrap; }
+  .note { color: var(--dim); font-size: 13px; line-height: 1.45; margin: 7px 0 0; max-width: 62ch; }
+  .row { display: flex; gap: 8px; align-items: center; } .row select, .row input[type=text] { flex: 1; min-width: 0; }
 
-  /* ---- app shell ---- */
-  #app { display: flex; flex-direction: column; height: 100%; max-width: 560px; margin: 0 auto; }
-  header { display: flex; align-items: center; gap: 6px; padding: 9px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
-  .brand { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .brand b { font-size: 16px; letter-spacing: -.01em; }
-  .me { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 3px 9px; border: 1px solid #1c5b43; color: var(--green); border-radius: 999px; flex: 1 1 0; min-width: 0; justify-content: center; }
+  /* ---- sign in ---- */
+  #login { height: 100%; display: grid; place-items: center; padding: 24px 20px; overflow-y: auto; background: radial-gradient(90vmax 60vmax at 50% -20%, #13233a 0%, transparent 70%) var(--bg); }
+  .card { width: 100%; max-width: 360px; animation: rise .5s var(--ease) both; }
+  .logo { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--accent); color: #04101e; font: 600 20px/1 var(--font); flex: none; }
+  .card .logo { width: 56px; height: 56px; border-radius: 16px; font-size: 36px; }
+  .card h1 { margin: 18px 0 0; font: 600 30px/1.15 var(--font); }
+  .card .lead { color: var(--dim); margin: 6px 0 22px; }
+  .pwbox { position: relative; } .pwbox input { padding-right: 46px; } .pwbox .icb { position: absolute; right: 2px; top: 0; }
+  .card input[type=text], .card input[type=password] { height: 46px; font-size: 16px; }
+  .resume-who { font: 600 23px/1.25 var(--font); } .resume-who span { display: block; font: 400 15px/1.4 var(--font); color: var(--dim); }
+  .err { color: var(--red); margin-top: 12px; min-height: 1.4em; font-size: 14px; }
+  .card .foot { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--faint); }
+  .setupwarn { background: var(--t-amber); color: #ffdca3; border-radius: 10px; padding: 10px 13px; font-size: 13px; margin-bottom: 12px; }
+
+  /* ---- app frame: one column in a small window ---- */
+  #app { display: flex; flex-direction: column; height: 100%; margin: 0 auto; }
+  header { display: flex; align-items: center; gap: 2px; padding: 8px 8px 8px var(--pad); }
+  header .me { display: flex; align-items: center; gap: 8px; margin: 0 auto 0 11px; min-width: 0; font-weight: 500; height: 40px; }
   #meName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .rolebadge { font-family: var(--mono); font-size: 9px; font-weight: 700; letter-spacing: .08em; padding: 1px 5px; border-radius: 4px; background: var(--accent-dim); color: #cfe8ff; border: 1px solid var(--accent); flex: none; }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--red); flex: none; }
-  .dot.on { background: var(--green); box-shadow: 0 0 6px var(--green); }
-  .ghost { padding: 5px 10px; border: 1px solid var(--line2); border-radius: 8px; background: var(--panel2); font-size: 12px; white-space: nowrap; }
-  .ghost:hover { border-color: var(--accent); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red); flex: none; animation: blink 1.2s ease-in-out infinite; }
+  .dot.on { background: var(--green); animation: none; }
+  .rolebadge, .tag, .tg { display: inline-flex; align-items: center; height: 19px; font: 600 11.5px/1 var(--font); padding: 0 7px; border-radius: 6px; background: var(--s3); color: var(--dim); white-space: nowrap; flex: none; }
+  .rolebadge, .tg.mod { background: var(--t-accent); color: var(--accent); }
+  .tag.live { background: var(--t-amber); color: var(--amber); } .tag.bad, .tg.off { background: var(--t-red); color: var(--red); } .tg.on { background: var(--t-green); color: var(--green); }
 
-  /* back / forward bar */
-  .navrow { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--bg); border-bottom: 1px solid var(--line); }
-  .navbtn { padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line2); background: var(--panel2); font-size: 12px; font-weight: 600; white-space: nowrap; }
-  .navbtn.back:not(:disabled) { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .navbtn:hover:not(:disabled) { filter: brightness(1.15); }
-  .navbtn:disabled { opacity: .35; cursor: default; }
-  .navtitle { flex: 1; min-width: 0; text-align: center; font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .toast { position: fixed; top: calc(14px + env(safe-area-inset-top)); left: 50%; translate: -50% 0; width: max-content; max-width: min(460px, calc(100vw - 32px)); z-index: 60; padding: 12px 16px; border-radius: 12px; background: #3a1d21; color: #ffd9d9; font-size: 14px; font-weight: 500; box-shadow: 0 12px 40px rgba(0,0,0,.55); animation: drop .28s var(--ease) both; cursor: pointer; }
+  .toast.info { background: var(--s3); color: var(--text); }
+  .updbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 var(--pad) 10px; padding: 10px 10px 10px 14px; border-radius: 12px; background: var(--t-green); color: #c4f5df; font-size: 14px; animation: drop .28s var(--ease) both; }
+  .updbar button { height: 34px; padding: 0 14px; border-radius: 9px; background: var(--green); color: #04180f; font-weight: 600; white-space: nowrap; }
+  .updbar.warn { background: var(--t-amber); color: #ffe2b3; } .updbar.warn button { background: var(--amber); color: #201302; }
 
-  /* channel page */
-  .chpage { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; }
-  .pc-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-  .bigback { padding: 9px 16px; border-radius: 10px; border: 0; background: var(--accent); color: #fff; font-weight: 700; font-size: 14px; white-space: nowrap; }
-  .bigback:hover { filter: brightness(1.15); }
-  .pc-title { min-width: 0; display: flex; flex-direction: column; }
-  .pc-title b { font-size: 16px; letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pc-title span { font-family: var(--mono); font-size: 11px; color: var(--dim); }
-  .pc-desc { color: var(--dim); font-size: 12px; margin-bottom: 8px; }
-  .pc-mode { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
-  .pc-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
-  #pcFilter { margin-bottom: 8px; }
-  .pm { display: grid; grid-template-columns: 30px 1fr; align-items: center; column-gap: 10px; padding: 7px 9px; margin-bottom: 5px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
-  .pm .av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--panel2); border: 1px solid var(--line2); font-weight: 700; font-size: 13px; }
-  .pm .nm { display: flex; align-items: center; gap: 4px 6px; flex-wrap: wrap; min-width: 0; font-size: 13px; }
-  .pm .tag { white-space: normal; overflow-wrap: anywhere; }
-  /* narrow window: the logo is enough, the name chip gets the room */
-  @media (max-width: 480px) { .brand b { display: none; } }
-  .pm .nm b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pm .tag { font-family: var(--mono); font-size: 10px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line2); color: var(--dim); flex: none; }
-  .pm.me { border-color: #1c5b43; } .pm.me .tag { color: var(--green); border-color: #1c5b43; }
-  .pm.talk { border-color: var(--accent); background: #0c2238; } .pm.talk .av { border-color: var(--accent); }
-  .pm.talk .tag.live { color: #cfe8ff; border-color: var(--accent); background: var(--accent-dim); }
-  .pm .vrow { grid-column: 2; display: grid; grid-template-columns: 1fr 40px; align-items: center; column-gap: 8px; margin-top: 4px; }
-  .pm .vrow .v { font-family: var(--mono); font-size: 10px; color: var(--amber); text-align: right; }
-  .pm .vrow input[type=range] { height: 14px; }
-  .more { padding: 2px 9px; border-radius: 999px; background: var(--accent-dim); border: 1px solid var(--accent); font-size: 12px; cursor: pointer; }
-  .peek { padding: 3px 9px; border-radius: 6px; border: 1px solid var(--line2); background: transparent; font-size: 11px; flex: none; color: var(--dim); }
-  .peek:hover { border-color: var(--accent); color: var(--text); }
-  .row input[type=text] { flex: 1; min-width: 0; }
-  /* moderator controls */
-  .pm .pmact { grid-column: 2; display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
-  .mini { padding: 3px 9px; border-radius: 6px; border: 1px solid var(--line2); background: var(--panel2); font-size: 11px; }
-  .mini:hover { border-color: var(--accent); }
-  .mini.dng { border-color: #6b2b2b; color: #ffb4b4; } .mini.dng:hover { border-color: var(--red); }
-  .tg { font-family: var(--mono); font-size: 10px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line2); color: var(--dim); white-space: nowrap; }
-  .tg.mod { color: #cfe8ff; border-color: var(--accent); } .tg.off { color: var(--red); border-color: #6b2b2b; } .tg.on { color: var(--green); border-color: #1c5b43; }
-  .ad-card { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 10px; margin-bottom: 10px; }
-  .ad-card h4 { margin: 0 0 8px; font-size: 13px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .ad-form { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .ad-form .full { grid-column: 1 / -1; }
-  .ad-form input, .ad-form select { padding: 7px 9px; font-size: 12px; }
-  .ad-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 7px 0; border-top: 1px solid var(--line); font-size: 12px; }
-  .ad-row .who { flex: 1; min-width: 130px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .ad-row .who b { font-size: 13px; font-weight: 600; }
-  .ad-row .acts { display: flex; gap: 4px; flex-wrap: wrap; }
-  .ad-row small { color: var(--dim); font-size: 11px; width: 100%; }
-  .odot { width: 7px; height: 7px; border-radius: 50%; background: var(--line2); flex: none; } .odot.on { background: var(--green); box-shadow: 0 0 5px var(--green); }
-  .ad-empty { color: var(--dim); font-size: 12px; padding: 8px 0; }
-  .cred { border: 1px solid var(--line2); border-radius: 8px; background: var(--bg); padding: 8px 10px; margin-bottom: 6px; font-family: var(--mono); font-size: 12px; }
-  .cred .t { color: var(--dim); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; font-family: inherit; }
-  .cred b { color: var(--amber); user-select: all; }
-  .updbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 12px; background: #0f2a1f; border-bottom: 1px solid #1c5b43; font-size: 12px; color: #9be9c4; }
-  .updbar button { padding: 4px 10px; border-radius: 6px; border: 1px solid #1c5b43; background: #14402e; color: #d6fbe9; font-size: 12px; white-space: nowrap; }
-  .updbar button:hover { border-color: var(--green); }
-  .updbar.warn { background: #2a2310; border-bottom-color: #6b5520; color: #f3dfa0; }
-  .updbar.warn button { background: #4a3a12; border-color: #8a6d24; color: #fff1c9; }
-  .talk { padding: 10px 12px 8px; border-bottom: 1px solid var(--line); background: var(--panel); }
-  .txline { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 7px; }
-  #txch { font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: .06em; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #status { font-size: 12px; color: var(--dim); text-align: right; }
-  #txdesc { color: var(--dim); font-size: 11px; margin: -3px 0 7px; }
-  .pttrow { display: flex; gap: 6px; }
-  /* status bar (talking is done with keys, so this only shows what's happening) */
-  #bar { flex: 1; min-width: 0; height: 40px; display: flex; align-items: center; justify-content: center; padding: 0 10px; text-align: center;
-    border-radius: 10px; border: 1.5px solid var(--accent); background: var(--accent-dim); user-select: none;
-    font-weight: 700; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    transition: background .1s, border-color .1s, box-shadow .15s; }
-  #bar.live { border-color: var(--amber); background: #4a3408; box-shadow: 0 0 18px rgba(245,179,53,.35); }
-  #bar.busy { border-color: var(--red); background: #3a1a1d; color: #ffc4c4; }
-  #bar.rec { border-color: var(--amber); border-style: dashed; background: #2a2110; }
-  #bar.vox { border-color: var(--green); }
-  #bar.off { border-color: var(--line2); background: var(--panel2); color: var(--dim); }
-  #replay { width: 58px; height: 40px; border-radius: 10px; border: 1px solid var(--line2); background: var(--panel2); font-size: 11px; line-height: 1.15; }
-  #replay:hover { border-color: var(--accent); }
-  #deafBtn { width: 58px; height: 40px; border-radius: 10px; border: 1px solid var(--line2); background: var(--panel2); font-size: 11px; line-height: 1.15; }
-  #deafBtn:hover { border-color: var(--accent); }
-  #deafBtn.on { background: #4a1d1d; border-color: var(--red); color: #ffd7d7; }      /* self-deafened: clearly different */
-  body.touch #deafBtn { width: 74px; height: 116px; border-radius: 16px; font-size: 12px; }
-  .pm .tag.bad { background: #4a1d1d; color: #ffd7d7; border-color: var(--red); }
-  .hint { color: var(--dim); font-size: 11px; margin-top: 6px; line-height: 1.35; }
-  .outbox { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 7px 10px; border: 1px solid #5a4514; background: #231b0a; border-radius: 8px; font-size: 12px; color: #ffd98a; }
-  .outbox button { padding: 3px 10px; border-radius: 6px; border: 1px solid #5a4514; background: transparent; color: inherit; font-size: 12px; }
+  .navrow { display: none; align-items: center; gap: 4px; padding: 0 8px 8px; }
+  #app:not([data-page=home]) .navrow { display: flex; }
+  .navbtn { display: inline-flex; align-items: center; gap: 4px; height: 38px; padding: 0 12px 0 6px; border-radius: 10px; font-weight: 500; color: var(--accent); } .navbtn:hover:not(:disabled) { background: var(--s2); }
+  #navFwd { padding: 0 9px; color: var(--dim); } #navFwd:disabled { visibility: hidden; }
+  .navtitle { flex: 1; min-width: 0; }
 
-  .chs { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px 4px; }
-  .ch { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 10px; margin-bottom: 5px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); cursor: pointer; user-select: none; }
-  .ch:hover { border-color: var(--line2); }
+  /* ---- the console: which channel, who has the air, and the talk bar ---- */
+  .console { padding: 4px var(--pad) 14px; }
+  .txline { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  #txch { font: 600 21px/1.25 var(--font); letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #status { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 500; color: var(--dim); white-space: nowrap; flex: none; max-width: 60%; }
+  #status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+  #txdesc { color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pttrow { display: flex; gap: 8px; margin-top: 12px; }
+  #bar { --c: var(--accent); --t: var(--t-accent); position: relative; flex: 1; min-width: 0; height: 68px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 14px; text-align: center; overflow: hidden;
+    border-radius: 16px; background: var(--t); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 45%, transparent); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: background .16s, box-shadow .16s, transform .12s var(--ease); }
+  #bar > * { position: relative; max-width: 100%; }
+  #sig { position: absolute !important; inset: 0; width: 100%; height: 100%; opacity: .5; -webkit-mask-image: radial-gradient(ellipse 150px 90% at center, rgba(0,0,0,.18) 45%, #000 100%); mask-image: radial-gradient(ellipse 150px 90% at center, rgba(0,0,0,.18) 45%, #000 100%); }
+  #barMain { font: 600 18px/1.2 var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #barSub { font-size: 13px; font-weight: 500; color: color-mix(in srgb, var(--c) 72%, #fff); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #barSub:empty { display: none; }
+  #barTime { position: absolute; right: 13px; top: 9px; font: 600 13px/1 var(--font); font-variant-numeric: tabular-nums; color: var(--c); } #barTime.low { color: var(--red); }
+  #bar .ic { display: none; color: var(--c); }
+  #bar.live { --c: var(--green); --t: #0f3a2a; box-shadow: inset 0 0 0 2px var(--c), 0 0 34px -8px rgba(61,220,151,.55); }
+  #bar.busy { --c: var(--amber); --t: var(--t-amber); }
+  #bar.rec { --c: var(--amber); --t: #3a2a0f; box-shadow: inset 0 0 0 2px var(--c); }
+  #bar.vox { --c: var(--green); --t: var(--t-green); }
+  #bar.off { --c: var(--faint); --t: var(--s1); color: var(--dim); }
+  body.web #bar:not(.off), body.touch #bar { cursor: pointer; } body.web #bar:not(.off):hover { background: color-mix(in srgb, var(--t) 86%, var(--c)); }
+  #replay, #deafBtn { width: 68px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border-radius: 16px; background: var(--s2); color: var(--dim); font-size: 12px; font-weight: 500; flex: none; transition: background .15s, color .15s, transform .1s; }
+  #replay:hover:not(:disabled), #deafBtn:hover { background: var(--s3); color: var(--text); } #replay:active:not(:disabled), #deafBtn:active { transform: scale(.96); }
+  #replay.on { color: var(--accent); background: var(--t-accent); }
+  #deafBtn.on { background: var(--t-red); color: var(--red); }
+  .hintrow { display: flex; align-items: flex-start; gap: 6px; margin-top: 9px; color: var(--dim); font-size: 13px; line-height: 1.4; } #hint { flex: 1; text-wrap: pretty; }
+  #hintX { width: 26px; height: 26px; margin: -4px -6px 0 0; display: grid; place-items: center; border-radius: 7px; color: var(--faint); flex: none; } #hintX:hover { background: var(--s2); color: var(--text); } #hintX .ic { width: 15px; height: 15px; }
+  #app:not([data-page=home]) .hintrow, #app.nap .hintrow { display: none; }
+  .outbox { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding: 8px 8px 8px 14px; background: var(--t-amber); color: #ffe2b3; border-radius: 12px; font-size: 14px; animation: rise .22s var(--ease) both; }
+  .outbox button { height: 32px; padding: 0 12px; border-radius: 8px; background: rgba(255,184,77,.16); font-weight: 500; }
+
+  /* ---- channel list ---- */
+  .chs { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px 14px; }
+  .sec { display: flex; align-items: center; justify-content: space-between; min-height: 34px; padding: 0 8px; margin-top: 6px; }
+  .sec button { height: 30px; padding: 0 10px; border-radius: 8px; color: var(--accent); font-size: 13px; font-weight: 500; } .sec button:hover { background: var(--s2); }
+  .ch { position: relative; display: flex; align-items: center; gap: 11px; min-height: 56px; padding: 7px 8px; border-radius: var(--r); cursor: pointer; user-select: none; -webkit-user-select: none; transition: background .14s; }
+  .ch:hover { background: var(--s1); }
+  .ch .num { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 8px; background: var(--s2); color: var(--dim); font: 600 15px/1 var(--font); flex: none; transition: background .16s, color .16s; }
+  .ch:not(.joined) .num { background: none; color: var(--faint); }
   .ch .nm { flex: 1; min-width: 0; }
-  .ch .nm b { display: block; font-size: 13px; font-weight: 600; letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ch .nm small { color: var(--dim); font-size: 11px; }
-  .ch.joined { background: var(--panel2); }
-  .ch.tx { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
-  .ch.talking .nm small { color: var(--accent); }
-  .ch .tog { padding: 3px 9px; border-radius: 6px; border: 1px solid var(--line2); background: transparent; font-size: 11px; }
-  .ch.joined .tog { color: var(--green); border-color: #1c5b43; }
-  .posbox { display: flex; align-items: center; gap: 2px; flex: none; }
-  .ch input.pos { width: 30px; padding: 4px 2px; text-align: center; font-family: var(--mono); font-size: 12px; background: var(--bg); border: 1px solid var(--line2); border-radius: 6px; color: var(--accent); }
-  .ch input.pos:focus { border-color: var(--accent); outline: none; }
-  .pstep { display: flex; flex-direction: column; gap: 2px; }
-  .pstep button { width: 18px; height: 14px; padding: 0; border: 1px solid var(--line2); border-radius: 4px; background: var(--panel2); font-size: 8px; line-height: 1; color: var(--dim); }
-  .pstep button:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
-  .pstep button:disabled { opacity: .3; cursor: default; }
-  .add { display: flex; gap: 6px; margin: 8px 0 6px; }
-  .add input { flex: 1; min-width: 0; }
-  .add button { padding: 0 12px; border-radius: 8px; border: 1px solid var(--line2); background: var(--panel2); }
+  .ch .nm b { display: block; font: 600 15.5px/1.25 var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ch:not(.joined) .nm b { color: var(--dim); }
+  .ch .nm small { display: block; color: var(--faint); font-size: 13px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ch.tx { background: var(--t-accent); } .ch.tx .num { background: var(--accent); color: #04101e; } .ch.tx .nm small { color: #a7bdd6; }
+  .ch.talking .nm small { color: var(--amber); font-weight: 500; } .ch.talking.mine .nm small { color: var(--green); }
+  .ch.talking .num { background: var(--t-amber); color: var(--amber); } .ch.talking.mine .num { background: var(--t-green); color: var(--green); }
+  .eq { display: none; gap: 2.5px; height: 14px; align-items: center; } .ch.talking .eq { display: flex; } .ch.talking .num > span:not(.eq) { display: none; }
+  .eq i { width: 3px; height: 14px; border-radius: 2px; background: currentColor; transform: scaleY(.3); animation: eq .9s ease-in-out infinite; } .eq i:nth-child(2) { animation-delay: -.35s; } .eq i:nth-child(3) { animation-delay: -.6s; }
+  .peek { display: inline-flex; align-items: center; justify-content: flex-end; min-width: 58px; font-variant-numeric: tabular-nums; gap: 5px; height: 36px; padding: 0 9px; border-radius: 9px; color: var(--dim); font-size: 14px; font-weight: 500; flex: none; } .peek:hover { background: var(--s3); color: var(--text); } .peek .ic { width: 17px; height: 17px; }
+  .peek.zero { display: none; } .ch.joined .peek { order: 1; }
+  .tog { height: 34px; padding: 0 13px; border-radius: 9px; background: var(--s2); font-size: 14px; font-weight: 500; flex: none; transition: background .14s; } .tog:hover { background: var(--s3); }
+  .ch.joined .tog { display: none; background: transparent; color: var(--red); } .ch.joined .tog:hover { background: var(--t-red); }
+  .chs.edit .ch.joined .tog { display: block; } .chs.edit .ch.joined .peek, .chs.edit .ch.joined kbd { display: none; } .chs.edit .ch.joined { cursor: default; }
+  @media (hover: hover) { body:not(.touch) .ch.joined:hover .tog { display: block; } body:not(.touch) .ch.joined:hover kbd { display: none; } }
+  .posbox { display: none; align-items: center; gap: 2px; flex: none; } .chs.edit .ch.joined .posbox { display: flex; } .chs.edit .ch.joined .num { display: none; }
+  .grip { width: 28px; height: 40px; display: grid; place-items: center; color: var(--faint); cursor: grab; touch-action: none; border-radius: 8px; } .grip:hover { color: var(--text); }
+  .ch.drag { background: var(--s3) !important; z-index: 2; box-shadow: 0 10px 30px rgba(0,0,0,.45); } .ch.drag .grip { cursor: grabbing; }
+  .ch input.pos { width: 34px; height: 34px; padding: 0; text-align: center; font: 600 15px/1 var(--font); }
+  .pstep { display: flex; } .pstep button { width: 28px; height: 34px; display: grid; place-items: center; border-radius: 8px; color: var(--dim); } .pstep button:hover:not(:disabled) { background: var(--s3); color: var(--text); } .pstep .ic { width: 16px; height: 16px; }
+  .add { display: flex; gap: 8px; margin: 10px 8px 4px; } .add input { flex: 1; min-width: 0; }
 
-  .rosterbox { padding: 8px 12px 10px; border-top: 1px solid var(--line); background: var(--panel); max-height: 96px; overflow-y: auto; }
-  .rosterbox ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 5px; }
-  .rosterbox li { padding: 2px 9px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); font-size: 12px; }
-  .rosterbox li.me { border-color: #1c5b43; }
-  .rosterbox li.talk { background: #0f3a66; border-color: var(--accent); }
-  .rosterbox li.talk.me { background: #4a3408; border-color: var(--amber); }
+  /* ---- people on the talk channel ---- */
+  .av { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font: 600 12.5px/1 var(--font); flex: none; background: hsl(var(--h, 210) 30% 24%); color: hsl(var(--h, 210) 75% 84%); transition: box-shadow .16s; }
+  .rosterbox { padding: 10px var(--pad) 12px; border-top: 1px solid var(--line); }
+  .rosterbox .sec { display: none; }
+  #roster { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; }
+  #roster li { display: flex; align-items: center; cursor: pointer; }
+  #roster .av { width: 32px; height: 32px; margin-right: -7px; box-shadow: 0 0 0 2.5px var(--bg); }
+  #roster .who { display: none; }
+  #roster li.talk { order: -1; } #roster li.talk .av { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--amber); z-index: 1; margin-right: 4px; } #roster li.talk.me .av { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--green); }
+  #roster li.talk .who { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; margin: 0 14px 0 5px; } #roster .who small { display: none; }
+  #roster li.more { margin-left: 16px; color: var(--dim); font-size: 14px; font-weight: 500; border-radius: 6px; } #roster li.more:hover { color: var(--text); }
 
-  /* ---- sheets (settings + history) ---- */
-  .modal { position: fixed; inset: 0; background: rgba(4,7,11,.72); display: flex; align-items: flex-start; justify-content: center; padding: 10px; overflow-y: auto; z-index: 10; }
-  .sheet { width: 100%; max-width: 460px; background: var(--panel); border: 1px solid var(--line2); border-radius: 12px; padding: 14px; margin: auto; }
-  .sheet-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-  .sheet-h b { font-size: 15px; }
-  .sheet h3 { margin: 14px 0 6px; }
-  .tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
-  .tabs button { padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line2); background: transparent; font-size: 12px; }
-  .tabs button.on { background: var(--accent-dim); border-color: var(--accent); }
-  .row { display: flex; gap: 6px; align-items: center; }
-  .row select { flex: 1; min-width: 0; }
-  .meter { position: relative; height: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; margin-top: 7px; overflow: hidden; }
-  .meter i { display: block; height: 100%; width: 0; background: var(--green); transition: width .06s linear; }
-  .meter u { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--amber); }
-  .note { color: var(--dim); font-size: 11px; margin: 4px 0 0; }
-  .vol { display: grid; grid-template-columns: 1fr 44px; align-items: center; column-gap: 8px; margin-bottom: 8px; }
-  .vol .n { grid-column: 1 / -1; font-size: 12px; margin-bottom: 2px; }
-  .vol .v { font-family: var(--mono); font-size: 11px; color: var(--amber); text-align: right; }
-  input[type=range] { width: 100%; accent-color: var(--accent); }
-  kbd { background: var(--panel2); border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 5px; padding: 1px 7px; font-family: var(--mono); font-size: 12px; }
-  .chk { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; font-size: 13px; text-transform: none; letter-spacing: 0; font-family: inherit; color: var(--text); }
-  .arow { display: grid; grid-template-columns: 18px 1fr 92px auto; gap: 6px; align-items: center; margin-bottom: 7px; font-size: 12px; }
-  .arow select { padding: 5px 24px 5px 8px; font-size: 12px; }
-  .arow .ghost { padding: 4px 9px; }
-  .krow { display: flex; align-items: center; gap: 6px; margin-bottom: 7px; font-size: 12px; }
-  .krow .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .krow kbd { min-width: 54px; text-align: center; }
-  .hitem { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-bottom: 5px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); font-size: 12px; }
-  .hitem button { width: 30px; height: 26px; border-radius: 6px; border: 1px solid var(--line2); background: var(--panel); flex: none; }
-  .hitem.on { border-color: var(--accent); }
-  .hitem .t { font-family: var(--mono); color: var(--dim); font-size: 11px; flex: none; }
-  .hitem .f { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hitem .d { font-family: var(--mono); color: var(--amber); font-size: 11px; flex: none; }
-  .resume-who { font-size: 15px; margin: 4px 0 2px; } .resume-who b { color: var(--accent); }
-  .linkbtn { display: block; width: 100%; margin-top: 10px; padding: 6px; border: 0; background: transparent; color: var(--dim); font-size: 12px; text-decoration: underline; }
-  .linkbtn:hover { color: var(--text); }
+  /* ---- channel page and moderator panel ---- */
+  .chpage { flex: 1; min-height: 0; overflow-y: auto; padding: 4px var(--pad) 24px; }
+  .pc-title b { display: block; font: 600 21px/1.2 var(--font); overflow-wrap: anywhere; } .pc-title span { color: var(--dim); font-size: 14px; }
+  .pc-title.same b { display: none; } .pc-title.same span { font: 600 18px/1.3 var(--font); color: var(--text); }
+  .pc-desc { color: var(--dim); font-size: 14px; margin-top: 4px; }
+  .pc-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
+  .pc-mode { display: flex; align-items: baseline; gap: 10px; margin: 0 0 12px; } .pc-mode .note { margin: 0; } .pc-mode .tg { position: relative; top: -1px; }
+  #pcModeCtl { margin-bottom: 14px; } #pcFilter { margin-bottom: 8px; }
+  .pm { border-radius: var(--r); margin: 0 -8px; padding: 0 8px; transition: background .14s; }
+  .pm.open { background: var(--s1); padding-bottom: 12px; margin-bottom: 6px; }
+  .pm-top { display: flex; align-items: center; gap: 11px; min-height: 52px; width: 100%; text-align: left; border-radius: var(--r); }
+  .pm button.pm-top:hover .chev { color: var(--text); }
+  .pm .nm { flex: 1; display: flex; align-items: center; gap: 4px 7px; flex-wrap: wrap; min-width: 0; } .pm .nm b { font-weight: 500; font-size: 16px; }
+  .pm.talk .av { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--amber); } .pm.talk.me .av { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--green); }
+  .chev { color: var(--faint); transition: transform .2s var(--ease), color .15s; } .pm.open .chev { transform: rotate(180deg); }
+  .volpct { font: 600 13px/1 var(--font); color: var(--dim); }
+  .pm-more { display: none; padding-left: 45px; } .pm.open .pm-more { display: block; animation: rise .2s var(--ease) both; }
+  .vrow { display: grid; grid-template-columns: 20px 1fr 42px; align-items: center; gap: 10px; color: var(--dim); max-width: 420px; } .vrow .ic { width: 18px; }
+  .pmact { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; margin-left: -2px; } .pmact:empty { display: none; }
 
-  /* ---- phone / tablet (touch): a big hold-to-talk button docked at the bottom, easy to hit with a thumb ---- */
-  body.web #bar { cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }   /* computer view in a browser: click and hold works too */
-  body.touch { overscroll-behavior: none; }
-  body.touch #app { padding-top: env(safe-area-inset-top); }
-  body.touch .talk { order: 99; border-bottom: 0; border-top: 1px solid var(--line); padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); }
-  body.touch .pttrow { gap: 8px; }
-  body.touch #bar { height: 116px; font-size: 18px; line-height: 1.25; white-space: normal; border-radius: 16px; cursor: pointer;
-    touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-  body.touch #bar:not(.off):not(.live):not(.rec):not(.busy):active { background: #124f8f; }
-  body.touch #replay { width: 74px; height: 116px; border-radius: 16px; font-size: 12px; }
-  body.touch .ghost, body.touch .navbtn, body.touch .mini, body.touch .peek { min-height: 38px; }
-  body.touch .chk input { width: 20px; height: 20px; }
-  body.touch input[type=text], body.touch input[type=password], body.touch select { font-size: 16px; }   /* stops the phone zooming in on fields */
-  body.touch .ch { padding: 11px 8px 11px 10px; }
-  body.touch .rosterbox { display: none; }
-  @media (max-width: 420px) { header { gap: 4px; padding: 8px 8px; } .ghost { padding: 5px 8px; } }
+  .tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; margin: 0 -4px 16px; }
+  .tabs button { display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 13px; border-radius: 9px; color: var(--dim); font-size: 14px; font-weight: 500; white-space: nowrap; transition: background .14s, color .14s; }
+  .tabs button:hover { color: var(--text); } .tabs button.on { background: var(--s3); color: var(--text); } .tabs .ic { width: 18px; height: 18px; display: none; }
+  .ad-card { margin-bottom: 26px; } .ad-card h4 { margin: 0 0 10px; font: 600 16px/1.3 var(--font); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .ad-card h4 .mini:first-of-type { margin-left: auto; }
+  .ad-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .ad-form .full { grid-column: 1 / -1; }
+  .ad-row { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .ad-row .who { flex: 1; min-width: 150px; display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; } .ad-row .who b { font-size: 15px; font-weight: 500; }
+  .ad-row .acts { display: flex; gap: 4px; flex-wrap: wrap; } .ad-row small { color: var(--dim); font-size: 13px; width: 100%; } .ad-row time { color: var(--faint); font-size: 13px; min-width: 74px; } .ad-row .logt { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .odot { width: 8px; height: 8px; border-radius: 50%; background: var(--line2); flex: none; } .odot.on { background: var(--green); }
+  .ad-empty, .empty { color: var(--dim); font-size: 14px; padding: 14px 0; }
+  .cred { background: var(--bg); border-radius: 12px; padding: 12px 14px; margin-bottom: 8px; font-size: 15px; } .cred .t { color: var(--dim); font-size: 13px; margin-bottom: 2px; } .cred b { font-weight: 600; user-select: all; }
+
+  /* ---- sheets: settings, history, login details, questions ---- */
+  .modal { position: fixed; inset: 0; z-index: 20; display: flex; align-items: flex-end; justify-content: center; background: rgba(4,7,11,.66); animation: fade .18s both; }
+  .sheet { width: 100%; max-height: calc(100% - 26px); display: flex; flex-direction: column; background: var(--s1); border-radius: 20px 20px 0 0; box-shadow: 0 -10px 60px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.05); animation: sheet .3s var(--ease) both; overflow: hidden; }
+  #settings .sheet, #histModal .sheet { height: calc(100% - 26px); }
+  .sheet-h { display: flex; align-items: center; justify-content: space-between; padding: 14px 10px 10px 20px; flex: none; } .sheet-h b { font: 600 20px/1.2 var(--font); }
+  .sheet-b { flex: 1; min-height: 0; overflow-y: auto; padding: 0 20px calc(24px + env(safe-area-inset-bottom)); }
+  .sheet > .tabs { flex: none; margin: 0 0 12px; padding: 0 14px; }
+  @media (max-width: 859px) { #settings .tabs { justify-content: space-between; gap: 0; } #settings .tabs button { padding: 0 9px; } }
+  .tabp { animation: fade .18s both; }
+  .grp { padding: 16px 0 18px; border-top: 1px solid var(--line); } .grp:first-of-type { border-top: 0; padding-top: 2px; } .grp h3 { margin: 0 0 10px; font: 600 15.5px/1.3 var(--font); color: var(--text); }
+  .grp .grp { border: 0; padding: 0; }
+  .chk { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; margin: 0; padding: 4px 0; font-size: 15px; font-weight: 400; color: var(--text); cursor: pointer; } .chk > span small { display: block; color: var(--dim); font-size: 13px; line-height: 1.4; }
+  input[type=checkbox] { appearance: none; -webkit-appearance: none; position: relative; width: 42px; height: 25px; margin: 0; border-radius: 13px; background: var(--s3); flex: none; cursor: pointer; transition: background .18s; }
+  input[type=checkbox]::after { content: ""; position: absolute; left: 3px; top: 3px; width: 19px; height: 19px; border-radius: 50%; background: #b4c0cf; transition: transform .2s var(--ease), background .18s; }
+  input[type=checkbox]:checked { background: var(--accent); } input[type=checkbox]:checked::after { transform: translateX(17px); background: #fff; }
+  input[type=range] { appearance: none; -webkit-appearance: none; width: 100%; height: 24px; margin: 0; background: none; cursor: pointer; }
+  input[type=range]::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(var(--accent), var(--accent)) 0 / var(--p, 50%) 100% no-repeat, var(--s3); }
+  input[type=range]::-moz-range-track { height: 5px; border-radius: 3px; background: var(--s3); } input[type=range]::-moz-range-progress { height: 5px; border-radius: 3px; background: var(--accent); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6.5px; border-radius: 50%; background: #fff; box-shadow: 0 1px 5px rgba(0,0,0,.5); transition: transform .12s; } input[type=range]:active::-webkit-slider-thumb { transform: scale(1.15); }
+  input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: #fff; }
+  .vol { display: grid; grid-template-columns: 1fr 48px; align-items: center; gap: 0 12px; margin: 10px 0; } .vol .n { grid-column: 1 / -1; font-size: 14px; } .v { font: 600 14px/1 var(--font); color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
+  .meter { position: relative; height: 8px; background: var(--bg); border-radius: 4px; margin-top: 12px; } .meter i { display: block; height: 100%; width: 100%; border-radius: 4px; background: linear-gradient(90deg, #2aa873, var(--green) 65%, var(--amber) 88%, var(--red)); clip-path: inset(0 calc(100% - var(--l, 0%)) 0 0 round 4px); } .meter u { position: absolute; top: -4px; bottom: -4px; width: 3px; border-radius: 2px; background: #fff; }
+  .arow { display: grid; grid-template-columns: 42px 1fr 130px auto; gap: 12px; align-items: center; min-height: 50px; font-size: 15px; border-top: 1px solid var(--line); } .arow:first-child { border: 0; }
+  .krow { display: flex; align-items: center; gap: 8px; min-height: 46px; } .krow .lbl { flex: 1; min-width: 0; } .krow .lbl small { display: block; color: var(--dim); font-size: 13px; } .krow kbd { max-width: 45%; overflow: hidden; text-overflow: ellipsis; } .krow kbd.none { background: none; color: var(--faint); font-weight: 500; } .krow kbd.capturing { background: var(--accent); color: #04101e; }
+  .hitem { display: flex; align-items: center; gap: 12px; min-height: 54px; margin: 0 -8px; padding: 0 12px 0 8px; border-radius: var(--r); position: relative; overflow: hidden; width: calc(100% + 16px); text-align: left; transition: background .14s; } .hitem:hover { background: var(--s2); }
+  .hitem .pl { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: var(--s3); flex: none; } .hitem .pl .ic { width: 16px; height: 16px; fill: currentColor; stroke: none; }
+  .hitem .f { flex: 1; min-width: 0; } .hitem .f b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .hitem .f small { color: var(--dim); font-size: 13px; } .hitem .d { font: 600 14px/1 var(--font); color: var(--dim); }
+  .hitem.on { background: var(--t-accent); } .hitem.on .pl { background: var(--accent); color: #04101e; } .hitem .pg { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--accent); transform-origin: left; transform: scaleX(0); }
+  #askModal { z-index: 40; align-items: center; padding: 20px; } #askModal .sheet, #credModal .sheet { border-radius: 18px; max-width: 420px; } #askModal .sheet { padding: 22px; } #askModal b { font: 600 18px/1.25 var(--font); } #askText { color: var(--dim); margin: 8px 0 0; } #askInput { margin-top: 14px; } .ask-b { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+  #askOk.dng { background: var(--red); color: #250606; } #credModal { z-index: 30; align-items: center; padding: 20px; }
+
+  /* ---- wide window: channels on the left, everything else beside them ---- */
+  @media (min-width: 860px) {
+    :root { --pad: 28px; }
+    #app { display: grid; max-width: 1360px; grid-template-columns: 372px minmax(0, 1fr); grid-template-rows: auto auto auto auto minmax(0, 1fr); grid-template-areas: "head head" "strips strips" "side talk" "side nav" "side page"; }
+    header { grid-area: head; padding: 14px 16px 12px 20px; gap: 6px; } .strips { grid-area: strips; } .console { grid-area: talk; padding-bottom: 18px; } .navrow { grid-area: nav; padding: 0 20px 8px; } .chs { grid-area: side; padding: 0 12px 20px; border-right: 1px solid var(--line); } .chpage, .rosterbox { grid-area: page; }
+    header .icb { width: auto; display: flex; gap: 8px; padding: 0 13px; font-size: 14px; font-weight: 500; } header .icb .tx { display: inline; }
+    #txch { font-size: 27px; letter-spacing: -.015em; } #txdesc { font-size: 15px; } #bar { height: 92px; border-radius: 20px; } #barMain { font-size: 22px; } #barSub { font-size: 15px; } #replay, #deafBtn { width: 86px; border-radius: 20px; font-size: 13px; } #barTime { right: 18px; top: 14px; font-size: 16px; }
+    .rosterbox { border: 0; overflow-y: auto; min-height: 0; padding: 0 20px 24px; } .rosterbox .sec { display: flex; margin: 0; }
+    #roster { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 2px; }
+    #roster li { gap: 12px; min-height: 54px; padding: 0 8px; border-radius: var(--r); transition: background .14s; } #roster li:hover { background: var(--s1); }
+    #roster .av, #roster li.talk .av { width: 38px; height: 38px; margin: 0; } #roster .av { box-shadow: none; } #roster .who, #roster li.talk .who { display: block; max-width: none; margin: 0; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #roster .who small { display: block; color: var(--dim); font-size: 13px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; } #roster .who small:empty { display: none; }
+    #roster li.talk { background: var(--t-amber); } #roster li.talk.me { background: var(--t-green); }
+    .chpage { padding-top: 0; } .pm-more { padding-left: 45px; }
+    .modal { align-items: center; padding: 28px; } .sheet, #askModal .sheet, #credModal .sheet { border-radius: 20px; animation: pop .22s var(--ease) both; } .sheet { max-width: 560px; }
+    #histModal .sheet { height: min(720px, 100%); } #settings .sheet { max-width: 860px; height: min(720px, 100%); display: grid; grid-template-columns: 216px 1fr; grid-template-rows: auto 1fr; } #settings .sheet-h { grid-column: 1 / -1; } #settings .tabs { flex-direction: column; margin: 0; padding: 0 12px 16px 16px; } #settings .tabs .ic { display: block; } #settings .tabs button { height: 40px; } #settings .sheet-b { padding: 0 30px 30px 18px; }
+  }
+  @media (min-width: 860px) and (max-width: 1040px) { #app { grid-template-columns: 320px minmax(0, 1fr); } }
+
+  /* ---- phones and tablets: the talk button sits under your thumb ---- */
+  body.touch { overscroll-behavior: none; } body.touch #app { padding-top: env(safe-area-inset-top); }
+  body.touch input[type=text], body.touch input[type=password], body.touch select { font-size: 16px; height: 46px; } body.touch .icb { width: 46px; height: 46px; } body.touch .ch { min-height: 62px; } body.touch .peek, body.touch .tog { height: 44px; } body.touch .mini { height: 40px; } body.touch .ghost { height: 44px; } body.touch .sec button { height: 40px; } body.touch .tabs button { height: 42px; } body.touch .navbtn { height: 44px; } body.touch .ch input.pos, body.touch .pstep button { height: 44px; } body.touch .pstep button { width: 34px; }
+  body.touch #bar { height: 128px; border-radius: 26px; touch-action: none; gap: 2px; } body.touch #bar .ic { display: block; width: 30px; height: 30px; margin-bottom: 4px; } body.touch #barMain { font-size: 21px; } body.touch #barSub { font-size: 14px; } body.touch #bar:not(.off):active { transform: scale(.985); }
+  body.touch #replay, body.touch #deafBtn { width: 66px; border-radius: 22px; }
+  @media (max-width: 859px) { body.touch .console { order: 99; padding: 14px var(--pad) calc(16px + env(safe-area-inset-bottom)); background: var(--s1); border-radius: 24px 24px 0 0; box-shadow: 0 -14px 40px rgba(0,0,0,.35); } body.touch .rosterbox { display: none; } body.touch .chs { padding-bottom: 20px; } }
+  @media (max-width: 859px) { #app:not([data-page=home]) .chs { display: none; } }
+  @media (min-width: 860px) { body.touch header .icb { width: auto; } }
+  @media (max-height: 500px) { body.touch #bar { height: 84px; border-radius: 20px; } body.touch #bar .ic, body.touch #txdesc { display: none; } body.touch .console { padding-top: 10px; } }
+  @media (max-width: 374px) { #roster li.talk .who { max-width: 104px; } #replay, #deafBtn, body.touch #replay, body.touch #deafBtn { width: 56px; font-size: 11px; } .pttrow { gap: 6px; } #bar { padding: 0 7px; } .arow { grid-template-columns: 42px 1fr auto; } .arow .ghost { display: none; } .ad-form { grid-template-columns: 1fr; } }
+  @media (max-height: 560px) { .rosterbox, .hintrow { display: none !important; } }
+
+  @keyframes spin { to { transform: rotate(1turn); } }
+  @keyframes blink { 50% { opacity: .35; } }
+  @keyframes eq { 50% { transform: scaleY(1); } }
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+  @keyframes drop { from { opacity: 0; transform: translateY(-10px); } }
+  @keyframes pop { from { opacity: 0; transform: scale(.97) translateY(8px); } }
+  @keyframes sheet { from { transform: translateY(60px); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
 </style>
 </head>
 <body>
 
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5v3"/></symbol>
+<symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 19.5c.4-3.4 2.9-5.4 6.2-5.4s5.8 2 6.2 5.400M15.5 4.900a3.4 3.4 0 0 1 0 6.200M17.8 14.500c2 .8 3.2 2.5 3.5 5"/></symbol>
+<symbol id="i-replay" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.900L4 8.500M4 4v4.500h4.5"/><path d="m10.5 9.3 4.2 2.7-4.2 2.700z" fill="currentColor"/></symbol>
+<symbol id="i-ear" viewBox="0 0 24 24"><path d="M4 14.500V12a8 8 0 0 1 16 0v2.5"/><rect x="3" y="14" width="4.5" height="6.5" rx="1.8"/><rect x="16.5" y="14" width="4.5" height="6.5" rx="1.8"/></symbol>
+<symbol id="i-earoff" viewBox="0 0 24 24"><path d="M4 14.500V12a8 8 0 0 1 2.3-5.600M9.4 4.500A8 8 0 0 1 20 12v2.500M3 3l18 18"/><rect x="3" y="14" width="4.5" height="6.5" rx="1.8"/><path d="M16.5 16.500v2.200a1.8 1.8 0 0 0 1.8 1.8"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.300V12l3.2 2"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M18 7h2M4 17h2M11 17h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 5.700V11c0 4.6 2.9 8 7 10 4.1-2 7-5.4 7-10V5.700z"/><path d="m9 11.8 2.2 2.200L15.2 10"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="i-left" viewBox="0 0 24 24"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></symbol>
+<symbol id="i-right" viewBox="0 0 24 24"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="m6 14.5 6-6 6 6"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6"/></symbol>
+<symbol id="i-grip" viewBox="0 0 24 24"><path d="M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01" stroke-width="2.8"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.200v13.600a.8.8 0 0 0 1.2.7l10.8-6.800a.8.8 0 0 0 0-1.400L9.2 4.500A.8.8 0 0 0 8 5.200z"/></symbol>
+<symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+<symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.5 9.500zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.8"/><path d="M4.5 20c.6-4 3.5-6 7.5-6s6.9 2 7.5 6"/></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.5 1.500h-15zM10 21h4"/></symbol>
+<symbol id="i-key" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8"/></symbol>
+<symbol id="i-wave" viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10.500v3"/></symbol>
+</defs></svg>
+
 <div id="login">
   <form class="card" id="loginForm">
-    <h1><span class="logo">R</span>Roger</h1>
-    <p>Private comms. Sign in with the account a moderator gave you.</p>
-    <div class="setupwarn hidden" id="setupWarn">This server isn't set up yet: no admin account exists. The owner needs to set ADMIN_USER and ADMIN_PASSWORD on the host.</div>
+    <span class="logo">R</span>
+    <h1>Roger</h1>
+    <p class="lead">Push-to-talk radio for your squad.</p>
+    <div class="setupwarn hidden" id="setupWarn">This server isn't set up yet: there is no owner account. The owner needs to set ADMIN_USER and ADMIN_PASSWORD on the host.</div>
     <!-- You signed in on this device before: just press Join (your password is never stored here) -->
     <div id="resumeBox" class="hidden">
-      <div class="resume-who">Welcome back, <b id="resumeUser"></b></div>
-      <label for="resumeCall">Callsign <span style="text-transform:none;letter-spacing:0">(the name others see)</span></label>
-      <input type="text" id="resumeCall" maxlength="20" autocomplete="off" placeholder="e.g. Viper-1">
+      <div class="resume-who"><span>Welcome back</span><b id="resumeUser"></b></div>
+      <label for="resumeCall">Callsign others will see</label>
+      <input type="text" id="resumeCall" maxlength="20" autocomplete="off" placeholder="Viper-1">
       <button class="btn" id="joinBtn" type="button">Join</button>
-      <button class="linkbtn" id="otherBtn" type="button">Not you? Sign in as someone else</button>
+      <button class="linkbtn" id="otherBtn" type="button">Use a different account</button>
     </div>
     <div id="formBox">
       <label for="username">Username</label>
       <input type="text" id="username" maxlength="24" autocomplete="username" autocapitalize="off" spellcheck="false" required>
       <label for="password">Password</label>
-      <input type="password" id="password" maxlength="200" autocomplete="current-password" required>
-      <label for="callsign">Callsign <span style="text-transform:none;letter-spacing:0">(the name others see)</span></label>
-      <input type="text" id="callsign" maxlength="20" autocomplete="off" placeholder="e.g. Viper-1" required>
-      <button class="btn" type="submit">Sign in</button>
+      <div class="pwbox"><input type="password" id="password" maxlength="200" autocomplete="current-password" required><button class="icb" id="pwEye" type="button" aria-label="Show password" aria-pressed="false" style="height:46px"><svg class="ic"><use href="#i-eye"/></svg></button></div>
+      <label for="callsign">Callsign others will see</label>
+      <input type="text" id="callsign" maxlength="20" autocomplete="off" placeholder="Viper-1" required>
+      <button class="btn" id="signBtn" type="submit">Sign in</button>
     </div>
-    <div class="err" id="loginErr"></div>
-    <button class="linkbtn hidden" id="viewLink" type="button" style="margin-top:14px"></button>
-    <p class="note" style="margin-top:14px;font-size:11px">Privacy: your voice goes over an encrypted connection to the Roger server, which relays it to your channel. It is not end-to-end encrypted. Details are in Settings → Account after you sign in.</p>
-    <p class="note hidden" id="iosTip" style="margin-top:14px">On iPhone: tap the Share button, then <b>Add to Home Screen</b>, and open Roger from there. It works best that way.</p>
+    <div class="err" id="loginErr" role="alert"></div>
+    <p class="foot">A moderator gives you your account. Voice is encrypted on its way to the Roger server, but not end to end.</p>
+    <p class="note hidden" id="iosTip">On iPhone, tap Share, then <b>Add to Home Screen</b>, and open Roger from there.</p>
+    <button class="linkbtn hidden" id="viewLink" type="button"></button>
   </form>
 </div>
 
-<div id="app" class="hidden">
+<div id="app" class="hidden" data-page="home">
   <header>
-    <div class="brand"><span class="logo">R</span><b>Roger</b></div>
+    <span class="logo" aria-hidden="true">R</span>
     <div class="me"><span class="dot" id="conn"></span><span id="meName"></span><span class="rolebadge hidden" id="meRole"></span></div>
-    <button class="ghost hidden" id="adminBtn" type="button">Admin</button>
-    <button class="ghost" id="histBtn" type="button">History</button>
-    <button class="ghost" id="gear" type="button">Settings</button>
+    <button class="icb hidden" id="adminBtn" type="button" title="Moderator panel" aria-label="Moderator panel"><svg class="ic"><use href="#i-shield"/></svg><span class="tx">Moderate</span></button>
+    <button class="icb" id="histBtn" type="button" title="Message history" aria-label="Message history"><svg class="ic"><use href="#i-clock"/></svg><span class="tx">History</span></button>
+    <button class="icb" id="gear" type="button" title="Settings" aria-label="Settings"><svg class="ic"><use href="#i-gear"/></svg><span class="tx">Settings</span></button>
   </header>
-  <div class="toast hidden" id="toast"></div>
-  <nav class="navrow" id="navrow">
-    <button id="navBack" class="navbtn back" type="button" title="Back (Alt+←, Esc or your mouse back button)">◀ Back</button>
-    <div id="navTitle" class="navtitle">Home</div>
-    <button id="navFwd" class="navbtn" type="button" title="Forward (Alt+→ or your mouse forward button)">Forward ▶</button>
-  </nav>
-  <div class="updbar hidden" id="updbar"><span id="updtxt"></span><button id="updbtn" type="button">Restart &amp; install</button></div>
-  <div class="updbar warn hidden" id="idlebar"><span id="idletxt"></span><button id="idlebtn" type="button">Stay connected</button></div>
-  <div class="updbar warn hidden" id="sleepbar"><span id="sleeptxt"></span><button id="wakebtn" type="button">Reconnect</button></div>
+  <div class="strips">
+    <div class="updbar hidden" id="updbar"><span id="updtxt"></span><button id="updbtn" type="button">Restart &amp; install</button></div>
+    <div class="updbar warn hidden" id="idlebar"><span id="idletxt"></span><button id="idlebtn" type="button">Stay connected</button></div>
+    <div class="updbar warn hidden" id="sleepbar"><span id="sleeptxt"></span><button id="wakebtn" type="button">Reconnect</button></div>
+  </div>
 
-  <section class="talk">
-    <div class="txline"><span id="txch">—</span><span id="status">Join a channel</span></div>
+  <section class="console" aria-label="Talk">
+    <div class="txline"><span id="txch"></span><span id="status" role="status"></span></div>
     <div id="txdesc" class="hidden"></div>
     <div class="pttrow">
-      <div id="bar" class="off">Join a channel to talk</div>
-      <button id="replay" type="button" title="Replay the last message you received">Replay<br>last</button>
-      <button id="deafBtn" type="button" title="Stop hearing everything (you can still talk). Press again to hear again.">Deafen</button>
+      <div id="bar" class="off"><canvas id="sig" aria-hidden="true"></canvas><svg class="ic"><use href="#i-mic"/></svg><span id="barMain"></span><span id="barSub"></span><span id="barTime"></span></div>
+      <button id="replay" type="button" title="Replay the last message you received"><svg class="ic"><use href="#i-replay"/></svg>Replay</button>
+      <button id="deafBtn" type="button" aria-pressed="false"><svg class="ic"><use id="deafIc" href="#i-ear"/></svg><span id="deafTx">Deafen</span></button>
     </div>
     <div class="outbox hidden" id="outbox"><span id="outtxt"></span><button id="outcancel" type="button">Cancel</button></div>
-    <div class="hint" id="hint"></div>
+    <div class="hintrow" id="hintRow"><div id="hint"></div><button id="hintX" type="button" title="Hide this tip" aria-label="Hide this tip"><svg class="ic"><use href="#i-x"/></svg></button></div>
   </section>
 
-  <section class="chs">
-    <h2>Channels</h2>
-    <div id="chlist" style="margin-top:6px"></div>
+  <nav class="navrow" id="navrow">
+    <button id="navBack" class="navbtn back" type="button" title="Back (Alt+←, Esc or your mouse back button)"><svg class="ic"><use href="#i-left"/></svg>Back</button>
+    <div id="navTitle" class="navtitle hidden">Home</div><span style="flex:1"></span>
+    <button id="navFwd" class="navbtn" type="button" title="Forward (Alt+→ or your mouse forward button)" aria-label="Forward"><svg class="ic"><use href="#i-right"/></svg></button>
+  </nav>
+
+  <section class="chs" aria-label="Channels">
+    <div id="chlist"></div>
     <form class="add" id="addForm">
-      <input type="text" id="newch" maxlength="20" placeholder="New channel…" autocomplete="off">
-      <button type="submit">Add</button>
+      <input type="text" id="newch" maxlength="20" placeholder="Create or join a channel by name" aria-label="Channel name" autocomplete="off">
+      <button class="ghost" type="submit">Add</button>
     </form>
   </section>
 
-  <!-- Channel page: everyone who is in a channel (double-click a channel to open it) -->
+  <!-- Channel page: everyone who is in a channel (the people button on a channel, or double-click it) -->
   <section class="chpage hidden" id="pageChannel">
-    <div class="pc-head">
-      <button id="pcBack" class="bigback" type="button">◀ Back</button>
-      <div class="pc-title"><b id="pcName"></b><span id="pcCount"></span></div>
-    </div>
+    <div class="pc-title"><b id="pcName"></b><span id="pcCount"></span></div>
     <div id="pcDesc" class="pc-desc hidden"></div>
-    <div class="pc-mode">
-      <span class="tg" id="pcModeTag"></span>
-      <span class="note" id="pcModeNote" style="margin:0"></span>
-    </div>
-    <div class="row hidden" id="pcModeCtl" style="margin-bottom:8px">
-      <select id="pcMode" title="Moderators can change how this channel works">
-        <option value="queue">All channels: one at a time (people wait their turn)</option>
-        <option value="open">All channels: open net (everyone can talk at once)</option>
-      </select>
-    </div>
     <div class="pc-actions">
+      <button class="ghost" id="pcTx" type="button">Talk here</button>
       <button class="ghost" id="pcJoin" type="button">Join</button>
-      <button class="ghost" id="pcTx" type="button">Talk on this channel</button>
       <button class="ghost" id="pcHist" type="button">History</button>
     </div>
-    <input type="text" id="pcFilter" placeholder="Search people…" autocomplete="off">
+    <div class="pc-mode"><span class="tg" id="pcModeTag"></span><span class="note" id="pcModeNote"></span></div>
+    <div class="row hidden" id="pcModeCtl">
+      <select id="pcMode" aria-label="How all channels work" title="Moderators can change how every channel works">
+        <option value="queue">All channels: one person at a time</option>
+        <option value="open">All channels: open net, everyone at once</option>
+      </select>
+    </div>
+    <input type="text" id="pcFilter" placeholder="Search people" aria-label="Search people" autocomplete="off">
     <div id="pcList"></div>
   </section>
 
-  <!-- Admin page (moderators and the owner) -->
+  <!-- Moderator panel (moderators and the owner) -->
   <section class="chpage hidden" id="pageAdmin">
-    <div class="pc-head">
-      <button id="adBack" class="bigback" type="button">◀ Back</button>
-      <div class="pc-title"><b>Moderator panel</b><span id="adWho"></span></div>
-    </div>
+    <div class="pc-title" style="margin-bottom:14px"><b>Moderator panel</b><span id="adWho"></span></div>
     <div class="setupwarn hidden" id="adWarn"></div>
-    <div class="tabs" id="adTabs">
+    <div class="tabs scrollx" id="adTabs">
       <button data-at="people" class="on" type="button">People</button>
-      <button data-at="joint" type="button">Joint Ops</button>
+      <button data-at="joint" type="button">Joint ops</button>
       <button data-at="online" type="button">Online</button>
       <button data-at="log" type="button">Log</button>
     </div>
     <div id="adBody"></div>
   </section>
 
-  <section class="rosterbox">
-    <h2>On this channel</h2>
+  <section class="rosterbox" aria-label="People on your talk channel">
+    <div class="sec"><h2 id="rosterHead">On this channel</h2></div>
     <ul id="roster"></ul>
   </section>
 </div>
+<div class="toast hidden" id="toast" role="alert"></div>
 
 <!-- Login details to hand out (shown once) -->
 <div id="credModal" class="modal hidden">
-  <div class="sheet">
-    <div class="sheet-h"><b id="credTitle">Login details</b><button class="ghost" id="credClose" type="button">Done</button></div>
-    <p class="note" id="credNote" style="margin-bottom:8px"></p>
-    <div id="credList"></div>
-    <div class="row" style="margin-top:10px"><button class="ghost" id="credCopy" type="button">Copy all</button><span class="note" id="credCopied" style="margin:0"></span></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="credTitle">
+    <div class="sheet-h"><b id="credTitle">Login details</b></div>
+    <div class="sheet-b">
+      <p class="note" id="credNote" style="margin:0 0 14px"></p>
+      <div id="credList"></div>
+      <div class="ask-b" style="align-items:center"><span class="note" id="credCopied" style="margin:0 auto 0 0;color:var(--green)"></span><button class="ghost" id="credCopy" type="button">Copy all</button><button class="ghost pri" id="credClose" type="button">Done</button></div>
+    </div>
   </div>
+</div>
+
+<!-- A question ("Delete this account?"), in place of the browser's own pop-ups -->
+<div id="askModal" class="modal hidden">
+  <form class="sheet" id="askForm" role="alertdialog" aria-modal="true" aria-labelledby="askTitle" aria-describedby="askText">
+    <b id="askTitle"></b><p id="askText"></p><input type="text" id="askInput" class="hidden" maxlength="30" autocomplete="off">
+    <div class="ask-b"><button class="ghost" id="askNo" type="button">Cancel</button><button class="ghost pri" id="askOk" type="submit">OK</button></div>
+  </form>
 </div>
 
 <!-- History -->
 <div id="histModal" class="modal hidden">
-  <div class="sheet">
-    <div class="sheet-h"><b>Message history</b><button class="ghost" id="histClose" type="button">Close</button></div>
-    <div class="row"><select id="histCh"></select><button class="ghost" id="histAll" type="button">Play all</button></div>
-    <div id="histList" style="margin-top:10px"></div>
-    <p class="note">Shows the most recent messages on each channel you've joined, so you can listen to what you missed. History is kept on the server, and is cleared when the server restarts or sleeps.</p>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="Message history">
+    <div class="sheet-h"><b>History</b><button class="icb" id="histClose" type="button" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <div class="row" style="padding:0 20px 12px"><select id="histCh" aria-label="Channel"></select><button class="ghost" id="histAll" type="button">Play all</button></div>
+    <div class="sheet-b"><div id="histList"></div>
+    <p class="note">The last 40 messages on each channel, for up to 6 hours. Cleared when the server restarts or sleeps.</p></div>
   </div>
 </div>
 
 <!-- Settings -->
 <div id="settings" class="modal hidden">
-  <div class="sheet">
-    <div class="sheet-h"><b>Settings</b><button class="ghost" id="setclose" type="button">Close</button></div>
-    <div class="tabs" id="tabs">
-      <button data-tab="general" class="on" type="button">General</button>
-      <button data-tab="account" type="button">Account</button>
-      <button data-tab="alerts" type="button">Alerts</button>
-      <button data-tab="control" type="button">Control</button>
-      <button data-tab="audio" type="button">Audio</button>
-      <button data-tab="vox" type="button">VOX</button>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="Settings">
+    <div class="sheet-h"><b>Settings</b><button class="icb" id="setclose" type="button" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <div class="tabs scrollx" id="tabs">
+      <button data-tab="general" class="on" type="button"><svg class="ic"><use href="#i-gear"/></svg>General</button>
+      <button data-tab="audio" type="button"><svg class="ic"><use href="#i-mic"/></svg>Audio</button>
+      <button data-tab="control" type="button"><svg class="ic"><use href="#i-key"/></svg>Keys</button>
+      <button data-tab="alerts" type="button"><svg class="ic"><use href="#i-bell"/></svg>Sounds</button>
+      <button data-tab="vox" type="button"><svg class="ic"><use href="#i-wave"/></svg>VOX</button>
+      <button data-tab="account" type="button"><svg class="ic"><use href="#i-user"/></svg>Account</button>
     </div>
+    <div class="sheet-b">
 
     <!-- General -->
     <div class="tabp" data-p="general">
-      <label class="chk"><input type="checkbox" id="cAutoSign"> Join automatically when Roger starts (skip the Join button)</label>
-      <h3>When the channel is busy</h3>
-      <select id="selBusy">
-        <option value="queue">Record my message and send it after they finish</option>
-        <option value="warn">Just warn me (two beeps), don't record</option>
-      </select>
-      <div id="touchGen" class="hidden">
-        <h3>On your phone</h3>
-        <label class="chk" style="margin-top:0"><input type="checkbox" id="cKeepAlive"> Keep listening with the screen off or in another app</label>
-        <p class="note">Roger plays a silent sound so Android doesn't put it to sleep, so you'll see a small "Roger is on" media notification. The screen also stays awake while you're in a channel. Turn this off if it gets in the way of other audio.</p>
+      <div class="grp">
+        <label class="chk"><span>Join automatically when Roger starts</span><input type="checkbox" id="cAutoSign"></label>
       </div>
-      <div id="appGen" class="hidden">
-        <label class="chk" style="margin-top:0"><input type="checkbox" id="cFloat"> Floating talk button over other apps and games</label>
-        <p class="note">When you leave Roger, a round TALK button floats on screen. Hold it to talk. Drag the dots beside it to move it. Android asks you once to allow "Display over other apps".</p>
-        <label class="chk"><input type="checkbox" id="cVolKey"> Volume-down button talks</label>
-        <p class="note">While Roger is on screen, hold the volume-down button to talk. (It stops changing the volume.)</p>
-        <label class="chk"><input type="checkbox" id="cBtMic"> Use my Bluetooth headset's microphone</label>
-        <p class="note">Off (recommended): your headphones keep full sound quality and Roger uses your phone's own microphone. On: Roger uses the headset's microphone, but Android switches the headset to phone-call quality, which sounds thinner and quieter.</p>
-        <div class="row" style="margin-top:10px"><span class="note" style="flex:1;margin:0">Back only hides Roger and keeps it running. This closes it completely.</span><button class="ghost" id="quitApp" type="button">Close Roger</button></div>
-        <p class="note" id="appVer" style="margin-top:10px"></p>
-      </div>
-      <div id="viewBox" class="hidden">
-        <h3>View</h3>
-        <select id="selView">
-          <option value="auto">Automatic (phone view on phones, computer view on computers)</option>
-          <option value="phone">Phone view: big hold-to-talk button</option>
-          <option value="pc">Computer view: hold Space, or click and hold the bar</option>
+      <div class="grp">
+        <h3>When someone else is talking</h3>
+        <select id="selBusy" aria-label="When someone else is talking">
+          <option value="queue">Record my message, send it when they finish</option>
+          <option value="warn">Just warn me with two beeps</option>
         </select>
-        <p class="note" id="viewNote">Switching reloads Roger. You stay signed in.</p>
       </div>
-      <div id="iosBox" class="hidden">
+      <div id="touchGen" class="grp hidden">
+        <h3>On your phone</h3>
+        <label class="chk"><span>Keep listening in the background<small>With the screen off or in another app. Shows a small "Roger is on" media notification.</small></span><input type="checkbox" id="cKeepAlive"></label>
+      </div>
+      <div id="appGen" class="grp hidden">
+        <h3>On your phone</h3>
+        <label class="chk"><span>Floating talk button<small>Stays on screen over other apps and games. Hold it to talk, drag the dots to move it.</small></span><input type="checkbox" id="cFloat"></label>
+        <label class="chk"><span>Volume-down button talks<small>While Roger is on screen. It stops changing the volume.</small></span><input type="checkbox" id="cVolKey"></label>
+        <label class="chk"><span>Use my Bluetooth headset's microphone<small>Android then plays everything in phone-call quality. Leave this off for the best sound.</small></span><input type="checkbox" id="cBtMic"></label>
+        <div class="row" style="margin-top:12px"><span class="note" style="flex:1;margin:0">The Back button only hides Roger.</span><button class="ghost" id="quitApp" type="button">Close Roger</button></div>
+        <p class="note" id="appVer"></p>
+      </div>
+      <div id="viewBox" class="grp hidden">
+        <h3>Layout</h3>
+        <select id="selView" aria-label="Layout">
+          <option value="auto">Automatic</option>
+          <option value="phone">Phone: big hold-to-talk button</option>
+          <option value="pc">Computer: hold Space, or click and hold</option>
+        </select>
+        <p class="note" id="viewNote">Changing this reloads Roger. You stay signed in.</p>
+      </div>
+      <div id="iosBox" class="grp hidden">
         <h3>On your iPhone</h3>
-        <p class="note" id="iosInstall">Install Roger: tap the Share button in Safari, then <b>Add to Home Screen</b>. It then opens full-screen like an app and updates itself whenever you open it.</p>
-        <p class="note">Keep Roger open on the screen. iPhone pauses web apps when you lock the phone or switch to another app, so you won't hear or talk until you come back.</p>
+        <p class="note" id="iosInstall">In Safari, tap Share, then <b>Add to Home Screen</b>. Roger then opens full-screen like an app.</p>
+        <p class="note">Keep Roger open on screen. iPhone pauses web apps when you lock the phone or switch apps.</p>
       </div>
-      <div id="installBox" class="hidden">
+      <div id="installBox" class="grp hidden">
         <h3>Install</h3>
-        <div class="row"><span class="note" style="flex:1;margin:0">Add Roger to your home screen so it opens like a normal app.</span><button class="ghost" id="installBtn" type="button">Install app</button></div>
+        <div class="row"><span class="note" style="flex:1;margin:0">Open Roger from your home screen like a normal app.</span><button class="ghost" id="installBtn" type="button">Install app</button></div>
       </div>
       <div id="desktopGen" class="hidden">
-        <h3>Transmit / receive overlay</h3>
-        <label class="chk" style="margin-top:0"><input type="checkbox" id="cOverlay"> Show a small indicator while someone is talking</label>
-        <div class="row" style="margin-top:8px"><select id="selOvPos">
-          <option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option><option value="bottom-center">Bottom center</option>
-          <option value="top-right">Top right</option><option value="top-left">Top left</option><option value="top-center">Top center</option>
-        </select><button class="ghost" id="ovTest" type="button">Preview</button></div>
-        <p class="note">Green arrows going right while you talk. Amber arrows going left, with their name, while someone else does. It shows over borderless-window games.</p>
-          <div id="closeBox" class="hidden">
-          <h3>When I close the window (X)</h3>
-          <select id="selClose">
-            <option value="tray">Keep Roger running in the tray (keys and voice keep working)</option>
-            <option value="quit">Quit Roger completely</option>
-          </select>
-          <div class="row" style="margin-top:8px"><span class="note" style="flex:1;margin:0">Right-click the tray icon (bottom-right of your screen, maybe under the ^ arrow) and choose Quit to exit from there.</span><button class="ghost" id="quitBtn" type="button">Quit Roger now</button></div>
+        <div class="grp">
+          <h3>In-game overlay</h3>
+          <label class="chk"><span>Show who is talking on screen<small>Green while you talk, amber with their name while someone else does. Works over borderless games.</small></span><input type="checkbox" id="cOverlay"></label>
+          <div class="row" style="margin-top:8px"><select id="selOvPos" aria-label="Overlay position">
+            <option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option><option value="bottom-center">Bottom center</option>
+            <option value="top-right">Top right</option><option value="top-left">Top left</option><option value="top-center">Top center</option>
+          </select><button class="ghost" id="ovTest" type="button">Preview</button></div>
         </div>
-        <h3>Window</h3>
-        <label class="chk"><input type="checkbox" id="cStartup"> Start Roger when your computer starts</label>
-        <label class="chk"><input type="checkbox" id="onTop"> Keep this window on top of the game</label>
+        <div class="grp">
+          <h3>Window</h3>
+          <label class="chk"><span>Keep Roger on top of the game</span><input type="checkbox" id="onTop"></label>
+          <label class="chk"><span>Start with my computer</span><input type="checkbox" id="cStartup"></label>
+          <div id="closeBox" class="hidden">
+            <label for="selClose">When I close the window</label>
+            <select id="selClose">
+              <option value="tray">Keep running in the tray</option>
+              <option value="quit">Quit Roger</option>
+            </select>
+            <div class="row" style="margin-top:12px"><span class="note" style="flex:1;margin:0">You can also right-click the tray icon and choose Quit.</span><button class="ghost" id="quitBtn" type="button">Quit now</button></div>
+          </div>
+        </div>
       </div>
-      <div id="updBox" class="hidden">
+      <div id="updBox" class="grp hidden">
         <h3>Updates</h3>
-        <div class="row"><span id="updStatus" style="flex:1;font-size:12px"></span><button class="ghost" id="updCheck" type="button">Check now</button></div>
-        <p class="note">Roger checks for new versions on its own and installs them when you restart it.</p>
-      </div>
-      <p class="note">The screens you see load from the server, so most improvements appear without any update.</p>
-    </div>
-
-    <!-- Account -->
-    <div class="tabp hidden" data-p="account">
-      <div id="acctWho" style="font-size:13px"></div>
-      <h3>Callsign</h3>
-      <div class="row"><input type="text" id="csInput" maxlength="20" placeholder="Your callsign" autocomplete="off"><button class="ghost" id="csBtn" type="button">Change</button></div>
-      <p class="note" id="csStatus">This is the name others see. You can change it any time.</p>
-      <h3>Change password</h3>
-      <input type="password" id="pwCur" placeholder="Current password" autocomplete="current-password" style="margin-bottom:6px">
-      <input type="password" id="pwNew" placeholder="New password (8+ characters)" autocomplete="new-password" style="margin-bottom:6px">
-      <input type="password" id="pwNew2" placeholder="New password again" autocomplete="new-password">
-      <div class="row" style="margin-top:8px"><span class="note" id="pwStatus" style="flex:1;margin:0"></span><button class="ghost" id="pwBtn" type="button">Change password</button></div>
-      <h3>Sign out</h3>
-      <div class="row"><span class="note" style="flex:1;margin:0">Next time you'll type your username and password again.</span><button class="ghost" id="signOutBtn" type="button">Sign out</button></div>
-      <h3>Privacy</h3>
-      <p class="note"><b>Your voice:</b> sent over an encrypted connection to the Roger server, which passes it on to the people on your channel. When every device on the channel supports it, it is compressed first (Opus), which uses about a tenth of the data. It is <b>not end-to-end encrypted</b>, so the person who runs the server could technically access it.</p>
-      <p class="note"><b>History:</b> so people can replay what they missed, the server keeps recent voice messages in its memory only: up to 40 per channel, for no more than 6 hours, and capped in total size. They are never saved to a disk or the database, and are wiped whenever the server restarts or goes to sleep.</p>
-      <p class="note"><b>Your account:</b> the server stores your username, your role, your last callsign, and a scrambled (hashed) copy of your password, never the password itself. Moderator actions such as kicks and resets are written to a log. Roger has no ads or trackers.</p>
-      <p class="note"><b>Good habits:</b> never reuse a password from another account here, and don't share your login.</p>
-    </div>
-
-    <!-- Alerts -->
-    <div class="tabp hidden" data-p="alerts">
-      <div id="alertRows"></div>
-    </div>
-
-    <!-- Control -->
-    <div class="tabp hidden" data-p="control">
-      <label class="chk" style="margin-top:0"><input type="checkbox" id="cToggle"> Toggle mode: tap once to start talking, tap again to stop</label>
-      <p class="note" id="toggleNote"></p>
-      <div id="desktopCtl" class="hidden">
-        <h3 style="margin-top:0">Favorite channel hotkeys</h3>
-        <select id="selSlots"></select>
-        <p class="note">Your channels are numbered 1, 2, 3… (type a number on a channel to move it). Slot 1 gets the first key of the set, slot 2 the second, and so on. By default you <b>hold</b> a key to talk and you're off the air the moment you let go. Turn on <b>Toggle mode</b> above if you'd rather tap once to start and tap again to stop.</p>
-        <div id="slotList" style="margin-top:8px"></div>
-        <h3>Other keys</h3>
-        <div class="krow"><span class="lbl">Talk key <span style="color:var(--dim)">(on your selected channel)</span></span><kbd id="kTalk">…</kbd><button class="ghost" data-set="talk" type="button">Set</button></div>
-        <div class="krow"><span class="lbl">Replay last message</span><kbd id="kRepeat">…</kbd><button class="ghost" data-set="repeat" type="button">Set</button><button class="ghost" data-clr="repeat" type="button">Clear</button></div>
-        <div class="krow"><span class="lbl">Deafen / hear again <span style="color:var(--dim)">(a press switches it on or off)</span></span><kbd id="kDeafen">…</kbd><button class="ghost" data-set="deafen" type="button">Set</button><button class="ghost" data-clr="deafen" type="button">Clear</button></div>
-        <h3>Custom channel keys</h3>
-        <div id="chKeys"></div>
-        <p class="note">Give any single channel its own key of your choice. All keys work while you're in the game.</p>
-        <h3>Mouse buttons</h3>
-        <p class="note">You can use the <b>middle, back or forward mouse button</b> for any action above: press <b>Set</b>, then press the button. You transmit exactly while it's held (or tap to switch on and off, if Toggle mode is on). Left and right click can't be used. While an action is set to a mouse button, Roger checks only that one button, about 60 times a second. It doesn't hook the mouse, can't see other buttons or where you click, and sends nothing anywhere. If nothing is set to a mouse button, it doesn't check at all.</p>
-      </div>
-      <div id="browserCtl" class="hidden">
-        <p class="note" style="font-size:12px">Hold <kbd>Space</kbd> to talk. Install the Roger desktop app to get keys that work while you're in the game.</p>
+        <div class="row"><span id="updStatus" style="flex:1;font-size:14px"></span><button class="ghost" id="updCheck" type="button">Check now</button></div>
       </div>
     </div>
 
     <!-- Audio -->
     <div class="tabp hidden" data-p="audio">
-      <h3 style="margin-top:0">Microphone</h3>
-      <select id="selIn"></select>
-      <div class="meter"><i class="mbar"></i></div>
-      <div class="vol" style="margin-top:8px"><span class="n">Microphone volume</span><input type="range" id="micGain" min="0" max="300" value="100"><span class="v" id="micGainVal">100%</span></div>
-      <div class="row" style="margin-top:10px"><button class="ghost" id="micTest" type="button">Test microphone</button><span class="note" id="micTestMsg" style="flex:1;margin:0"></span></div>
-      <label class="chk"><input type="checkbox" id="cMonitor"> Hear myself live (use headphones, or it will squeal)</label>
-      <label class="chk"><input type="checkbox" id="cNs"> Noise suppression</label>
-      <label class="chk"><input type="checkbox" id="cEc"> Echo cancellation</label>
-      <p class="note hidden" id="ecNote">On phones, leave this off. Turning it on makes Android play Roger through the quiet phone-call volume instead of the normal media volume.</p>
-      <label class="chk"><input type="checkbox" id="cAgc"> Automatic gain control</label>
-      <label class="chk"><input type="checkbox" id="cBoost"> Boost quiet microphones (recommended with headsets)</label>
-      <p class="note hidden" id="btNote">A Bluetooth headset can make Roger quiet or choppy, because Bluetooth switches to phone-call quality when its microphone is used. If people say you're low or cutting out, choose your phone's own microphone in the list above (the headphones still play sound), or use a wired headset.</p>
+      <div class="grp">
+        <h3>Microphone</h3>
+        <select id="selIn" aria-label="Microphone"></select>
+        <div class="meter"><i class="mbar"></i></div>
+        <div class="vol" style="margin-top:16px"><span class="n">Microphone volume</span><input type="range" id="micGain" min="0" max="300" value="100" aria-label="Microphone volume"><span class="v" id="micGainVal">100%</span></div>
+        <div class="row" style="margin:12px 0 8px"><button class="ghost" id="micTest" type="button">Test microphone</button><span class="note" id="micTestMsg" style="flex:1;margin:0"></span></div>
+        <label class="chk"><span>Boost quiet microphones<small>Recommended with headsets</small></span><input type="checkbox" id="cBoost"></label>
+        <label class="chk"><span>Noise suppression</span><input type="checkbox" id="cNs"></label>
+        <label class="chk"><span>Echo cancellation<small class="hidden" id="ecNote">Leave this off on phones. It makes Android use the quiet phone-call volume.</small></span><input type="checkbox" id="cEc"></label>
+        <label class="chk"><span>Automatic gain</span><input type="checkbox" id="cAgc"></label>
+        <label class="chk"><span>Hear myself<small>Use headphones, or it will squeal</small></span><input type="checkbox" id="cMonitor"></label>
+        <p class="note hidden" id="btNote">Bluetooth headsets drop to phone-call quality while their microphone is in use. If you sound quiet or choppy, choose another microphone above. You still hear through the headset.</p>
+      </div>
+      <div class="grp">
+        <h3>Speaker</h3>
+        <div class="row"><select id="selOut" aria-label="Speaker"></select><button class="ghost" id="testOut" type="button">Test</button></div>
+        <p class="note hidden" id="outNote">This browser can't choose a speaker. Use your system's sound settings.</p>
+      </div>
+      <div class="grp">
+        <h3>Volume</h3>
+        <div class="vol"><span class="n">Everyone</span><input type="range" id="master" min="0" max="200" value="100" aria-label="Volume for everyone"><span class="v" id="masterVal">100%</span></div>
+        <div id="people"></div>
+        <p class="note" id="peopleNote">People on your channels appear here so you can turn each one up or down.</p>
+      </div>
+    </div>
 
-      <h3>Speaker</h3>
-      <div class="row"><select id="selOut"></select><button class="ghost" id="testOut" type="button">Test</button></div>
-      <p class="note hidden" id="outNote">This browser can't choose a speaker. Use your system sound settings.</p>
+    <!-- Keys -->
+    <div class="tabp hidden" data-p="control">
+      <div class="grp">
+        <label class="chk"><span>Tap to talk<small id="toggleNote"></small></span><input type="checkbox" id="cToggle"></label>
+        <div id="browserCtl" class="hidden"><p class="note"></p></div>
+      </div>
+      <div id="desktopCtl" class="hidden">
+        <div class="grp">
+          <h3>Keys</h3>
+          <div class="krow"><span class="lbl">Talk<small>On your selected channel</small></span><kbd id="kTalk">…</kbd><button class="mini" data-set="talk" type="button">Change</button></div>
+          <div class="krow"><span class="lbl">Replay last message</span><kbd id="kRepeat">…</kbd><button class="mini" data-set="repeat" type="button">Change</button><button class="mini" data-clr="repeat" type="button">Clear</button></div>
+          <div class="krow"><span class="lbl">Deafen</span><kbd id="kDeafen">…</kbd><button class="mini" data-set="deafen" type="button">Change</button><button class="mini" data-clr="deafen" type="button">Clear</button></div>
+          <p class="note">These work while you're in the game. The middle, back and forward mouse buttons work too: press Change, then the button.</p>
+        </div>
+        <div class="grp">
+          <h3>Channel keys by number</h3>
+          <select id="selSlots" aria-label="Channel keys by number"></select>
+          <div id="slotList" style="margin-top:8px"></div>
+          <p class="note">Your first channel gets key 1, the second key 2, and so on. Press Edit above your channel list to change the order.</p>
+        </div>
+        <div class="grp">
+          <h3>A key for one channel</h3>
+          <div id="chKeys"></div>
+        </div>
+        <p class="note">Roger only checks whether your own talk key or mouse button is still held. It can't see any other key, and it records nothing.</p>
+      </div>
+    </div>
 
-      <h3>Volume</h3>
-      <div class="vol"><span class="n">Everyone</span><input type="range" id="master" min="0" max="200" value="100"><span class="v" id="masterVal">100%</span></div>
-      <div id="people"></div>
-      <p class="note" id="peopleNote">People on your channels appear here so you can turn each one up or down.</p>
+    <!-- Sounds -->
+    <div class="tabp hidden" data-p="alerts">
+      <div id="alertRows"></div>
     </div>
 
     <!-- VOX -->
     <div class="tabp hidden" data-p="vox">
-      <label class="chk" style="margin-top:0"><input type="checkbox" id="cVox"> Voice-activated transmit (VOX)</label>
-      <p class="note">Roger goes on air by itself when you speak and releases after you stop. Use headphones, or your speakers will trigger it.</p>
-      <div class="meter" style="margin-top:12px"><i class="mbar"></i><u id="voxMark"></u></div>
-      <div class="vol" style="margin-top:8px"><span class="n">Sensitivity (the amber line: speak above it to transmit)</span><input type="range" id="voxThr" min="1" max="99" value="40"><span class="v" id="voxThrVal">40</span></div>
-      <div class="vol"><span class="n">Hang time (how long it stays on air after you stop)</span><input type="range" id="voxHang" min="3" max="30" value="12"><span class="v" id="voxHangVal">1.2s</span></div>
+      <div class="grp">
+        <label class="chk"><span>Talk by voice (VOX)<small>You go on air when you speak and off when you stop. Use headphones, or your speakers will trigger it.</small></span><input type="checkbox" id="cVox"></label>
+      </div>
+      <div class="grp">
+        <h3>Sensitivity</h3>
+        <div class="meter"><i class="mbar"></i><u id="voxMark"></u></div>
+        <div class="vol" style="margin-top:14px"><input type="range" id="voxThr" min="1" max="99" value="40" aria-label="Sensitivity"><span class="v" id="voxThrVal">40</span></div>
+        <p class="note">Speak normally. The bar should pass the white line when you talk, and stay below it when you don't.</p>
+      </div>
+      <div class="grp">
+        <h3>Stay on air after I stop</h3>
+        <div class="vol"><input type="range" id="voxHang" min="3" max="30" value="12" aria-label="Stay on air after I stop"><span class="v" id="voxHangVal">1.2s</span></div>
+      </div>
+    </div>
+
+    <!-- Account -->
+    <div class="tabp hidden" data-p="account">
+      <div class="grp">
+        <h3>Callsign</h3>
+        <div class="row"><input type="text" id="csInput" maxlength="20" placeholder="Your callsign" aria-label="Callsign" autocomplete="off"><button class="ghost" id="csBtn" type="button">Change</button></div>
+        <p class="note" id="csStatus"></p>
+      </div>
+      <div class="grp">
+        <h3>Password</h3>
+        <div style="display:grid;gap:8px">
+          <input type="password" id="pwCur" placeholder="Current password" aria-label="Current password" autocomplete="current-password">
+          <input type="password" id="pwNew" placeholder="New password, 8 or more characters" aria-label="New password" autocomplete="new-password">
+          <input type="password" id="pwNew2" placeholder="New password again" aria-label="New password again" autocomplete="new-password">
+        </div>
+        <div class="row" style="margin-top:10px"><span class="note" id="pwStatus" style="flex:1;margin:0"></span><button class="ghost" id="pwBtn" type="button">Change password</button></div>
+      </div>
+      <div class="grp">
+        <div class="row"><span id="acctWho" style="flex:1"></span><button class="ghost" id="signOutBtn" type="button">Sign out</button></div>
+      </div>
+      <div class="grp">
+        <h3>Privacy</h3>
+        <p class="note"><b>Your voice</b> is encrypted on its way to the Roger server, which passes it to your channel. It is <b>not end-to-end encrypted</b>, so the person who runs the server could technically access it.</p>
+        <p class="note"><b>History</b> is kept only in the server's memory: up to 40 messages per channel, for no more than 6 hours. It is never saved to a disk, and is wiped when the server restarts or sleeps.</p>
+        <p class="note"><b>Your account</b> holds your username, role, last callsign and a scrambled (hashed) copy of your password, never the password itself. Moderator actions are logged. There are no ads or trackers.</p>
+        <p class="note">Never reuse a password from another account here, and don't share your login.</p>
+      </div>
+    </div>
     </div>
   </div>
 </div>
@@ -545,12 +646,69 @@
 (() => {
   // Raise this on every change to this page. When the server has a newer page than the one running here (people often keep Roger
   // open for days, and a server update doesn't reload their page), the page reloads itself once, right after connecting.
-  const PAGE_VER = '2026-12-21.1';
+  const PAGE_VER = '2026-12-22.1';
   const $ = (id) => document.getElementById(id);
   const store = {
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
   };
+  // Small drawing helpers. sync() updates a list in place: existing rows stay the same elements (so nothing flickers, loses its focus
+  // or misses a click), new ones are added, old ones removed.
+  const txt = (n, t) => { if (n.textContent !== t) n.textContent = t; };
+  const icon = (name) => { const t = document.createElement('template'); t.innerHTML = `<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`; return t.content.firstChild; };
+  function sync(box, items, make) {
+    const keep = new Set(items.map((i) => i.k)), have = new Map();
+    for (const n of [...box.children]) if (n._k !== undefined && keep.has(n._k)) have.set(n._k, n); else n.remove();
+    let at = box.firstChild;
+    for (const it of items) {
+      let n = have.get(it.k); if (!n) { n = make(it); n._k = it.k; }
+      if (n === at) at = at.nextSibling; else box.insertBefore(n, at);
+      if (n._upd) n._upd(it);
+    }
+  }
+  const hueOf = (name) => { let h = 7; for (const c of String(name)) h = (h * 31 + c.codePointAt(0)) >>> 0; return [205, 220, 238, 255, 275, 295, 318, 340, 190, 172][h % 10]; };      // (never green or amber: those mean "talking")
+  const initials = (name) => { const p = String(name).split(/[\s\-_.#]+/).filter(Boolean); return (([...(p[0] || '?')][0] || '') + (p[1] ? [...p[1]][0] : '')).toUpperCase(); };
+  function avatar(name) { const a = document.createElement('span'); a.className = 'av'; a.setAttribute('aria-hidden', 'true'); setAvatar(a, name); return a; }
+  function setAvatar(a, name) { if (a._n === name) return; a._n = name; a.style.setProperty('--h', hueOf(name)); a.textContent = initials(name); }
+  const ago = (ts) => { const m = Math.floor((Date.now() - ts) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ago`; };
+  const paintRange = (r) => r.style.setProperty('--p', ((r.value - r.min) / (r.max - r.min) * 100) + '%');
+  const paintRanges = () => document.querySelectorAll('input[type=range]').forEach(paintRange);
+  document.addEventListener('input', (e) => { if (e.target.type === 'range') paintRange(e.target); }, true);
+  // Asks a question in Roger's own window. Resolves to true / false, or to the text (null if cancelled) when there is a field.
+  let askDone = null, askBack = null;
+  function ask({ title, text = '', ok = 'OK', danger = false, input }) {
+    closeAsk(null); askBack = document.activeElement;
+    $('askTitle').textContent = title; $('askText').textContent = text; $('askText').classList.toggle('hidden', !text);
+    $('askOk').textContent = ok; $('askOk').classList.toggle('dng', danger);
+    const f = $('askInput'), field = input !== undefined; f.classList.toggle('hidden', !field); f.value = field ? input : '';
+    $('askModal').classList.remove('hidden');
+    if (field) { f.focus(); f.select(); } else $('askOk').focus({ focusVisible: false });
+    return new Promise((res) => { askDone = (v) => res(field ? (v ? f.value.trim() : null) : !!v); });
+  }
+  function closeAsk(v) {
+    if (!askDone) return; const d = askDone; askDone = null; $('askModal').classList.add('hidden');
+    if (askBack && askBack.isConnected && askBack.focus) askBack.focus({ focusVisible: false }); d(v);
+  }
+  $('askForm').onsubmit = (e) => { e.preventDefault(); closeAsk(true); };
+  $('askNo').onclick = () => closeAsk(false);
+  $('askModal').addEventListener('pointerdown', (e) => { if (e.target === $('askModal')) closeAsk(false); });
+  window.addEventListener('keydown', (e) => {
+    if (!askDone) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closeAsk(false); }
+    else if (e.key === 'Tab') {                          // keep the keyboard inside the question
+      const f = [...$('askForm').querySelectorAll('input:not(.hidden), button')], i = f.indexOf(document.activeElement);
+      e.preventDefault(); f[(i + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus();
+    }
+  }, true);
+  // Sign-in buttons show that something is happening; if it takes a while (the server was asleep), they say so.
+  let busyBtn = null, busyTimer = 0;
+  function setBusy(btn, label) {
+    clearTimeout(busyTimer);
+    if (busyBtn) { busyBtn.classList.remove('wait'); busyBtn.textContent = busyBtn._t; busyBtn = null; if ($('loginErr')._slow) { $('loginErr').textContent = ''; $('loginErr')._slow = false; $('loginErr').style.color = ''; } }
+    if (!btn) return;
+    busyBtn = btn; btn._t = btn.textContent; btn.textContent = label; btn.classList.add('wait');
+    busyTimer = setTimeout(() => { const e = $('loginErr'); if (e.textContent) return; e.textContent = 'Waking the server up. This takes a few seconds.'; e.style.color = 'var(--dim)'; e._slow = true; }, 3500);
+  }
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const IS_DESKTOP = !!window.bhr;
   // Phones and tablets have no keyboard: the status bar becomes a big hold-to-talk button. (Add ?touch=1 to force it on any device.)
@@ -620,7 +778,7 @@
 
   // ---------- audio ----------
   let ctx = null, micStream = null, srcNode = null, micGainNode = null, workletNode = null, analyser = null;
-  let playBus = null, masterGain = null;
+  let playBus = null, masterGain = null, rxAn = null;
   const spk = new Map();                 // callsign -> GainNode
   const nextT = new Map();
   let levelPct = 0, voxActive = false, voxLast = 0;
@@ -628,7 +786,7 @@
   // Microphone test: records ~5 s exactly as it would be sent, then plays it back through the same radio sound.
   const micTest = { rec: false, frames: [], peak: 0, srcs: [] };
   let micTimer = 0, micPhase = '', monGain = null;
-  const MIC_TEST_SECS = 5, MIC_HINT = 'Records 5 seconds, then plays it back the way others will hear you.';
+  const MIC_TEST_SECS = 5, MIC_HINT = 'Records 5 seconds, then plays it back.';
 
   const rmsToPct = (rms) => Math.max(0, Math.min(100, ((20 * Math.log10(rms || 1e-6)) + 60) / 60 * 100));
 
@@ -644,6 +802,7 @@
     masterGain = ctx.createGain(); applyMaster();
     hp.connect(lp); lp.connect(comp); comp.connect(masterGain); masterGain.connect(ctx.destination);
     playBus = hp;
+    rxAn = ctx.createAnalyser(); rxAn.fftSize = 512; playBus.connect(rxAn);      // (only looked at, to draw the voice of whoever is talking)
 
     // Capture + "boost quiet microphones": headsets (especially Bluetooth) often give a very low signal. When boost is on, a gentle
     // automatic gain lifts quiet speech toward a steady level (up to 8x), never turns loud speech down, leaves silence/background
@@ -747,7 +906,7 @@
   async function setOutput(id, quiet) {
     if (!canPickOutput() || !ctx) return;
     try { await ctx.setSinkId(id || ''); }
-    catch { store.set('outputId', ''); if (!quiet) alert('That speaker is not available.'); }
+    catch { store.set('outputId', ''); if (!quiet) toast('That speaker is not available.'); }
   }
 
   const applyMaster = () => { if (masterGain) masterGain.gain.value = selfDeaf ? 0 : 1.2 * store.get('master', 1); };
@@ -963,15 +1122,17 @@
   }
 
   const isStaff = () => !!me && !!me.user && (me.user.role === 'admin' || me.user.role === 'mod');
-  const ROLE_LABEL = { admin: 'ADMIN', mod: 'MOD' };
+  const ROLE_LABEL = { admin: 'Owner', mod: 'Mod' };
   function toast(msg, kind) {
-    const t = $('toast'); t.textContent = msg; t.className = 'toast' + (kind === 'info' ? ' info' : '');
-    clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.add('hidden'), 7000);
+    const t = $('toast'); t.textContent = msg; t.className = 'toast hidden' + (kind === 'info' ? ' info' : '');
+    void t.offsetWidth; t.classList.remove('hidden');                    // (restarts the little drop-in animation)
+    clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.add('hidden'), Math.max(4000, msg.length * 75));
   }
+  $('toast').onclick = () => $('toast').classList.add('hidden');
   // Back to the sign-in screen (kicked, signed out, saved sign-in no longer valid...).
   function showLogin(message, keepToken) {
     wantOnline = false; stopKeepAlive();
-    sleeping = false; $('sleepbar').classList.add('hidden'); hideIdleWarning();
+    sleeping = false; $('sleepbar').classList.add('hidden'); hideIdleWarning(); setBusy(null); closeAsk(null);
     if (!keepToken) { token = ''; store.set('tok', ''); }
     if (ws) { try { ws.close(); } catch {} }
     stopHistory(); cancelOutboxQuiet(); txAbort();
@@ -1022,12 +1183,13 @@
         if (m.user && m.user.username) store.set('uname', m.user.username);
         if (m.token) { token = m.token; store.set('tok', token); }        // a fresh 30-day sign-in every time you join
         $('meName').textContent = m.name;
-        const rb = $('meRole'); rb.textContent = ROLE_LABEL[me.user.role] || (me.user.role === 'joint' ? 'JOINT' : ''); rb.classList.toggle('hidden', !rb.textContent);
+        const rb = $('meRole'); rb.textContent = ROLE_LABEL[me.user.role] || (me.user.role === 'joint' ? 'Joint' : ''); rb.classList.toggle('hidden', !rb.textContent);
         $('adminBtn').classList.toggle('hidden', !isStaff());
         $('conn').classList.add('on');
         send({ type: 'caps', opus: opusCaps });                           // tell the server what this device can do, before joining anything
         if (selfDeaf) send({ type: 'deaf', on: true });                  // (still deafened after a reconnect)
         joined.forEach((c) => send({ type: 'join', ch: c }));
+        maxTalk = m.maxTalkMs || 60000; setBusy(null);
         if (!$('login').classList.contains('hidden')) {
           $('login').classList.add('hidden'); $('app').classList.remove('hidden');
         }
@@ -1059,7 +1221,7 @@
         } else if (m.mute || m.deaf) toast(`You are still ${m.mute && m.deaf ? 'muted and deafened' : m.mute ? 'muted' : 'deafened'} on ${m.ch} by a moderator.`);
         render();
       } else if (m.type === 'mode_changed') {
-        toast(`${m.by || 'A moderator'} set ${m.ch} to ${m.mode === 'open' ? 'OPEN NET: everyone can talk at once' : 'one at a time'}.`, 'info');
+        toast(`${m.by || 'A moderator'} switched every channel to ${m.mode === 'open' ? 'open net: everyone can talk at once' : 'one person at a time'}.`, 'info');
       } else if (m.type === 'callsign_result') {
         if (m.ok) { me.name = m.name; store.set('name', m.name); $('meName').textContent = m.name; }
         const s = $('csStatus'); if (s) { s.textContent = m.ok ? 'Callsign changed.' : m.error; s.style.color = m.ok ? 'var(--green)' : 'var(--red)'; }
@@ -1070,7 +1232,7 @@
       } else if (m.type === 'admin_result') {
         const w = adminWait.get(m.rid); if (w) { adminWait.delete(m.rid); w(m); }
       } else if (m.type === 'admin_changed') {
-        if (curPage().p === 'admin') refreshAdmin();
+        if (basePage().p === 'admin') refreshAdmin();
       } else if (m.type === 'state') {
         floorNow = m.floor || null;
         onState(m.channels);
@@ -1130,7 +1292,7 @@
   let sleeping = false, idleTimer = 0;
   function showIdleWarning(seconds, minutes) {
     let left = Math.max(1, seconds | 0);
-    const tick = () => { $('idletxt').textContent = `Nobody has talked for a while. Roger will disconnect in ${left} s to save server time.`; if (--left < 0) hideIdleWarning(); };
+    const tick = () => { $('idletxt').textContent = `Nobody has talked for a while. Roger goes to sleep in ${left} s.`; if (--left < 0) hideIdleWarning(); };
     clearInterval(idleTimer); tick(); idleTimer = setInterval(tick, 1000);
     $('idlebar').classList.remove('hidden'); alertSnd('busy');
   }
@@ -1141,8 +1303,8 @@
     sleeping = true; wantOnline = false; stopKeepAlive(); hideIdleWarning();
     txAbort(); ptt = 'idle'; held = false; queue = []; outbox = null;
     $('sleeptxt').textContent = reason === 'mod'
-      ? `${by || 'A moderator'} disconnected you. Press Reconnect (or your talk key) when you're back.`
-      : `Roger is asleep: nobody talked for ${minutes || 15} minutes. Press Reconnect (or your talk key) to come back. It can take up to a minute.`;
+      ? `${by || 'A moderator'} disconnected you. Reconnect when you're back.`
+      : `Roger went to sleep after ${minutes || 15} quiet minutes. Reconnecting takes a few seconds.`;
     $('sleepbar').classList.remove('hidden');
     if (IS_DESKTOP) window.bhr.overlay({ mode: 'off' });
     render();
@@ -1247,7 +1409,9 @@
   const toggleTalk = () => (ptt === 'idle' ? pttDown() : pttUp());
 
   const bar = $('bar');                   // status bar: talking is done with keys (desktop hotkeys, or Space in a browser)
-  const anySheetOpen = () => !$('settings').classList.contains('hidden') || !$('histModal').classList.contains('hidden');
+  const anySheetOpen = () => ['settings', 'histModal', 'askModal', 'credModal'].some((id) => !$(id).classList.contains('hidden'));
+  // After a mouse click on a button, give the keyboard back, so holding Space talks instead of pressing that button again.
+  document.addEventListener('click', (e) => { const a = document.activeElement; if (e.detail > 0 && a && a.tagName === 'BUTTON') a.blur(); });
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Space' && !e.repeat && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement.tagName) && !anySheetOpen()) { e.preventDefault(); if (cfg.toggleTalk) toggleTalk(); else pttDown(); }
   });
@@ -1256,6 +1420,7 @@
   // Phones: the status bar is the talk button. Hold = talk until you let go. A quick tap = stay on air, tap again to stop.
   // (In a browser's computer view the bar works the same with the mouse, as well as holding Space.)
   if (IS_TOUCH || IS_WEB) {
+    bar.setAttribute('role', 'button');
     let downAt = 0, consumed = false, pressed = false;
     const pressStart = () => {
       if (pressed) return; pressed = true;
@@ -1308,7 +1473,7 @@
   // ---------- history ----------
   const histAudio = new Map();           // message id -> Int16Array
   const histWait = new Map();            // message id -> resolver
-  let histPlayingId = 0, histSrc = null, histStop = false;
+  let histPlayingId = 0, histSrc = null, histStop = false, histStarted = 0;
 
   function gotHistoryAudio(id, pcm) {
     histAudio.set(id, pcm);
@@ -1325,7 +1490,7 @@
   function stopHistory() {
     histStop = true;
     if (histSrc) { try { histSrc.onended = null; histSrc.stop(); } catch {} histSrc = null; }
-    histPlayingId = 0;
+    histPlayingId = 0; $('replay').classList.remove('on');
   }
   // Plays one past message; resolves when it has finished (or false if it couldn't be played).
   async function playHistory(item) {
@@ -1341,13 +1506,14 @@
     const src = ctx.createBufferSource(); src.buffer = ab; src.connect(spkGain(item.from));
     histSrc = src;
     return new Promise((res) => {
-      src.onended = () => { if (histSrc === src) histSrc = null; if (histPlayingId === item.id) histPlayingId = 0; renderHistory(); res(true); };
-      src.start();
+      src.onended = () => { if (histSrc === src) histSrc = null; if (histPlayingId === item.id) { histPlayingId = 0; $('replay').classList.remove('on'); } renderHistory(); render(); res(true); };
+      src.start(); histStarted = item.id; $('replay').classList.add('on'); renderHistory(); render();
     });
   }
   function replayLast() {
     const list = (hist.get(tx) || []).filter((m) => !me || m.from !== me.name);
-    if (!list.length) { alertSnd('busy'); return; }
+    if (histPlayingId) { stopHistory(); renderHistory(); render(); return; }      // pressed again while it plays: stop
+    if (!list.length) { alertSnd('busy'); toast('Nothing to replay on this channel yet.', 'info'); return; }
     playHistory(list[list.length - 1]);
   }
   $('replay').onclick = replayLast;
@@ -1358,22 +1524,29 @@
     return d.toDateString() === new Date().toDateString() ? t : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + t;
   };
   function renderHistory(prefer) {
+    if ($('histModal').classList.contains('hidden')) return;
     const sel = $('histCh'), cur = prefer || sel.value || tx;
-    const names = [...joined];
+    const names = joinedList();
     if (sel.options.length !== names.length || names.some((n, i) => sel.options[i].value !== n)) {
       sel.replaceChildren(); names.forEach((n) => { const o = el('option', '', n); o.value = n; sel.append(o); });
     }
     sel.value = names.includes(cur) ? cur : (names[0] || '');
-    const items = (hist.get(sel.value) || []).slice().reverse();
-    const box = $('histList'); box.replaceChildren();
-    if (!items.length) box.append(el('p', 'note', names.length ? 'No messages on this channel yet.' : 'Join a channel to see its history.'));
-    for (const it of items) {
-      const row = el('div', 'hitem' + (histPlayingId === it.id ? ' on' : ''));
-      const b = el('button', '', histPlayingId === it.id ? '■' : '▶');
-      b.onclick = () => (histPlayingId === it.id ? stopHistory() || renderHistory() : playHistory(it));
-      row.append(b, el('span', 't', fmtTime(it.ts)), el('span', 'f', me && it.from === me.name ? it.from + ' (you)' : it.from), el('span', 'd', (it.ms / 1000).toFixed(1) + 's'));
-      box.append(row);
-    }
+    const items = (hist.get(sel.value) || []).slice().reverse().map((it) => ({ k: it.id, it }));
+    $('histAll').disabled = !items.length;
+    if (!items.length) items.push({ k: 'none', none: names.length ? 'No messages on this channel yet. They show up here as people talk.' : 'Join a channel to see its history.' });
+    sync($('histList'), items, ({ it, none }) => {
+      if (none) { const p = el('p', 'empty', none); p._upd = (x) => txt(p, x.none); return p; }
+      const row = el('button', 'hitem'), pl = el('span', 'pl'), f = el('span', 'f'), sub = el('small'), pg = el('span', 'pg'); row.type = 'button';
+      f.append(el('b', '', it.from + (me && it.from === me.name ? ' (you)' : '')), sub);
+      row.append(pl, f, el('span', 'd', `${Math.max(1, Math.round(it.ms / 1000))} s`), pg);
+      row.onclick = () => { if (histPlayingId === it.id) { stopHistory(); renderHistory(); render(); } else playHistory(it); };
+      row._upd = () => {
+        const on = histPlayingId === it.id; txt(sub, `${fmtTime(it.ts)} · ${ago(it.ts)}`);
+        if (row._on !== on) { row._on = on; row.classList.toggle('on', on); pl.replaceChildren(icon(on ? 'stop' : 'play')); row.setAttribute('aria-label', `${on ? 'Stop' : 'Play'} ${it.from}, ${fmtTime(it.ts)}`); if (!on && row._pg) { row._pg.cancel(); row._pg = null; } }
+        if (on && histStarted === it.id && histSrc && !row._pg) row._pg = pg.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: it.ms, fill: 'forwards' });
+      };
+      return row;
+    });
   }
   $('histBtn').onclick = () => go({ p: 'history', name: tx || '' });
   $('histClose').onclick = () => back();
@@ -1400,23 +1573,27 @@
   }
   function back() { if (nav.i > 0) { nav.i--; applyPage(); } }
   function forward() { if (nav.i < nav.stack.length - 1) { nav.i++; applyPage(); } }
+  // Settings and History open on top of whatever page you were on; that page stays as it was underneath.
+  const basePage = () => { for (let i = nav.i; i >= 0; i--) if (!['settings', 'history'].includes(nav.stack[i].p)) return nav.stack[i]; return { p: 'home' }; };
+  let shownBase = '';
   function applyPage() {
-    const pg = curPage(), onChannel = pg.p === 'channel', onAdmin = pg.p === 'admin';
+    const pg = curPage(), base = basePage(), onChannel = base.p === 'channel', onAdmin = base.p === 'admin', key = base.p + '|' + (base.name || '');
     if (pg.p !== 'settings') { $('settings').classList.add('hidden'); stopMicTest(); }
     if (pg.p !== 'history') { if (!$('histModal').classList.contains('hidden')) stopHistory(); $('histModal').classList.add('hidden'); }
-    document.querySelector('.chs').classList.toggle('hidden', onChannel || onAdmin);
+    $('app').dataset.page = base.p;
     document.querySelector('.rosterbox').classList.toggle('hidden', onChannel || onAdmin);
     $('pageChannel').classList.toggle('hidden', !onChannel);
     $('pageAdmin').classList.toggle('hidden', !onAdmin);
-    if (onAdmin) refreshAdmin();
-    $('hint').classList.toggle('hidden', pg.p !== 'home');          // more room for the people list
+    $('adminBtn').classList.toggle('on', onAdmin);
+    if (onAdmin && key !== shownBase) refreshAdmin();
     if (pg.p === 'settings' && $('settings').classList.contains('hidden')) openSettingsUi();
     if (pg.p === 'history') { $('histModal').classList.remove('hidden'); renderHistory(pg.name); }
     $('navBack').disabled = nav.i === 0; $('navFwd').disabled = nav.i >= nav.stack.length - 1;
     $('navTitle').textContent = { home: 'Home', channel: pg.name, history: 'History', settings: 'Settings', admin: 'Moderator panel' }[pg.p] || '';
-    if (onChannel) { $('pcFilter').value = ''; renderChannelPage(true); }
+    if (onChannel && key !== shownBase) { $('pcFilter').value = ''; $('pcList').replaceChildren(); $('pageChannel').scrollTop = 0; renderChannelPage(); }
+    shownBase = key;
   }
-  $('navBack').onclick = back; $('navFwd').onclick = forward; $('pcBack').onclick = back;
+  $('navBack').onclick = back; $('navFwd').onclick = forward;
   window.addEventListener('keydown', (e) => {
     if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); back(); }
     else if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); forward(); }
@@ -1463,105 +1640,108 @@
   $('credClose').onclick = () => { $('credModal').classList.add('hidden'); $('credList').replaceChildren(); $('credModal').dataset.text = ''; };
   $('credCopy').onclick = async () => {
     const text = $('credModal').dataset.text || '';
-    try { await navigator.clipboard.writeText(text); $('credCopied').textContent = 'Copied.'; }
+    try { await navigator.clipboard.writeText(text); $('credCopied').textContent = 'Copied'; }
     catch { const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); try { document.execCommand('copy'); $('credCopied').textContent = 'Copied.'; } catch { $('credCopied').textContent = 'Select the text and copy it.'; } t.remove(); }
   };
 
   const mkBtn = (text, cls, fn) => { const b = el('button', 'mini ' + (cls || ''), text); b.type = 'button'; b.onclick = fn; return b; };
   const mkInput = (ph, extra = {}) => { const i = el('input'); i.type = extra.type || 'text'; i.placeholder = ph; i.maxLength = extra.max || 40; i.autocomplete = 'off'; if (extra.cls) i.className = extra.cls; return i; };
   const mkSelect = (opts, val) => { const s = el('select'); for (const [v, t] of opts) { const o = el('option', '', t); o.value = v; s.append(o); } if (val != null) s.value = val; return s; };
-  const roleTag = (u) => (u.role === 'admin' ? el('span', 'tg mod', 'ADMIN') : u.role === 'mod' ? el('span', 'tg mod', 'MOD') : null);
+  const roleTag = (u) => (u.role === 'admin' ? el('span', 'tg mod', 'Owner') : u.role === 'mod' ? el('span', 'tg mod', 'Mod') : null);
 
-  // one account row, used on the People and Joint Ops tabs
+  // one account, used on the People and Joint ops tabs: press it to see what you can do with it
+  let openUser = 0;
   function userRow(u) {
-    const row = el('div', 'ad-row'), who = el('div', 'who');
+    const can = iCanManage(u.role) && !isMeUser(u.username), box = el('div', 'pm' + (can && openUser === u.id ? ' open' : ''));
+    const top = el(can ? 'button' : 'div', 'pm-top'), who = el('div', 'nm');
     who.append(el('span', 'odot' + (u.online ? ' on' : '')), el('b', '', u.username));
     const rt = roleTag(u); if (rt) who.append(rt);
     if (u.title) who.append(el('span', 'tg', u.title));
-    if (u.disabled) who.append(el('span', 'tg off', 'DISABLED'));
-    if (isMeUser(u.username)) who.append(el('span', 'tg on', 'you'));
-    row.append(who);
-    const acts = el('div', 'acts');
-    if (iCanManage(u.role) && !isMeUser(u.username)) {
-      acts.append(mkBtn('Reset password', '', async () => {
-        if (!confirm(`Reset the password for ${u.username}? Their current one stops working and they are signed out.`)) return;
-        const r = await adminCall('reset_password', { userId: u.id });
-        if (r.ok) showCreds('New password', 'Give this to them. It is shown only now.', [{ username: r.data.username, password: r.data.password }]); else toast(r.error);
-      }));
-      acts.append(mkBtn(u.disabled ? 'Enable' : 'Disable', '', async () => {
-        const r = await adminCall('set_disabled', { userId: u.id, disabled: !u.disabled }); if (!r.ok) toast(r.error);
-      }));
-      if (me.user.role === 'admin' && (u.role === 'user' || u.role === 'mod')) {
-        acts.append(mkBtn(u.role === 'mod' ? 'Make member' : 'Make moderator', '', async () => {
-          const r = await adminCall('set_role', { userId: u.id, role: u.role === 'mod' ? 'user' : 'mod' }); if (!r.ok) toast(r.error);
-        }));
-      }
-      acts.append(mkBtn('Delete', 'dng', async () => {
-        if (!confirm(`Delete the account ${u.username}? This can't be undone.`)) return;
-        const r = await adminCall('delete_user', { userId: u.id }); if (!r.ok) toast(r.error);
+    if (u.disabled) who.append(el('span', 'tg off', 'Disabled'));
+    if (isMeUser(u.username)) who.append(el('span', 'tg on', 'You'));
+    top.append(who); box.append(top);
+    if (!can) return box;
+    const chev = icon('down'); chev.classList.add('chev'); top.append(chev); top.type = 'button'; top.setAttribute('aria-expanded', openUser === u.id);
+    top.onclick = () => { openUser = openUser === u.id ? 0 : u.id; renderAdmin(); };
+    const more = el('div', 'pm-more'), acts = el('div', 'pmact'); more.style.paddingLeft = '16px'; acts.style.marginTop = '2px';
+    acts.append(mkBtn('Reset password', '', async () => {
+      if (!await ask({ title: `Reset ${u.username}'s password?`, text: 'Their current password stops working and they are signed out.', ok: 'Reset password' })) return;
+      const r = await adminCall('reset_password', { userId: u.id });
+      if (r.ok) showCreds('New password', 'Give this to them. It is shown only now.', [{ username: r.data.username, password: r.data.password }]); else toast(r.error);
+    }));
+    if (me.user.role === 'admin' && (u.role === 'user' || u.role === 'mod')) {
+      acts.append(mkBtn(u.role === 'mod' ? 'Make member' : 'Make moderator', '', async () => {
+        const r = await adminCall('set_role', { userId: u.id, role: u.role === 'mod' ? 'user' : 'mod' }); if (!r.ok) toast(r.error);
       }));
     }
-    row.append(acts);
-    return row;
+    acts.append(mkBtn(u.disabled ? 'Enable' : 'Disable', '', async () => {
+      const r = await adminCall('set_disabled', { userId: u.id, disabled: !u.disabled }); if (!r.ok) toast(r.error);
+    }));
+    acts.append(mkBtn('Delete', 'dng', async () => {
+      if (!await ask({ title: `Delete ${u.username}?`, text: "The account is gone for good. This can't be undone.", ok: 'Delete account', danger: true })) return;
+      const r = await adminCall('delete_user', { userId: u.id }); if (!r.ok) toast(r.error);
+    }));
+    more.append(acts); box.append(more);
+    return box;
   }
 
   function renderAdminPeople(body) {
     const card = el('div', 'ad-card'); card.append(el('h4', '', 'Add a person'));
     const f = el('div', 'ad-form');
-    const un = mkInput('Username (3-24 letters/numbers)', { max: 24 });
-    const roles = [['user', 'Member (your group)']]; if (me.user.role === 'admin') roles.push(['mod', 'Moderator']);
+    const un = mkInput('Username', { max: 24 });
+    const roles = [['user', 'Member']]; if (me.user.role === 'admin') roles.push(['mod', 'Moderator']);
     const rs = mkSelect(roles);
-    const pw = mkInput('Password (blank = make one)', { max: 100 }); pw.className = 'full';
+    const pw = mkInput('Password (leave empty to make one)', { max: 100 }); pw.className = 'full';
     const go1 = mkBtn('Create account', '', async () => {
       const r = await adminCall('create_user', { username: un.value.trim(), role: rs.value, password: pw.value });
       if (!r.ok) { toast(r.error); return; }
       un.value = ''; pw.value = '';
       showCreds('Account created', 'Give them this username and password. The password is shown only now (you can always reset it later).', [{ username: r.data.user.username, password: r.data.password, label: rs.value === 'mod' ? 'Moderator' : 'Member' }]);
     });
-    go1.className = 'ghost full'; go1.style.padding = '8px';
+    go1.className = 'ghost pri full';
     f.append(un, rs, pw, go1); card.append(f);
-    card.append(el('p', 'note', 'They choose their own callsign each time they sign in, and can change it any time in Settings → Account.'));
+    card.append(el('p', 'note', 'They pick their own callsign when they sign in.'));
     body.append(card);
 
-    const s = mkInput('Search people…', { max: 24 }); s.value = adSearch; s.style.marginBottom = '8px';
+    const s = mkInput('Search accounts', { max: 24 }); s.value = adSearch; s.style.marginBottom = '14px';
     s.oninput = () => { adSearch = s.value; renderAdmin(); const n = $('adBody').querySelector('input[data-search]'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } };
     s.dataset.search = '1'; body.append(s);
     const q = adSearch.trim().toLowerCase();
     const users = adminData.users.filter((u) => !q || u.username.toLowerCase().includes(q));
-    const card2 = el('div', 'ad-card'); card2.append(el('h4', '', `People (${users.length})`));
+    const card2 = el('div', 'ad-card'); card2.append(el('h4', '', `${users.length} ${users.length === 1 ? 'account' : 'accounts'}`));
     if (!users.length) card2.append(el('div', 'ad-empty', 'Nobody matches.'));
     users.forEach((u) => card2.append(userRow(u)));
     body.append(card2);
   }
 
   function renderAdminJoint(body) {
-    const card = el('div', 'ad-card'); card.append(el('h4', '', 'New joint-op faction'));
+    const card = el('div', 'ad-card'); card.append(el('h4', '', 'New faction'));
     const f = el('div', 'ad-form');
     const name = mkInput('Faction name, e.g. Delta Company', { max: 30 }); name.className = 'full';
     const hc = mkSelect([0, 1, 2, 3, 4, 5, 6].map((n) => [n, `${n} HICOM account${n === 1 ? '' : 's'}`]), 2);
-    const leader = mkInput('Leader username (blank = auto)', { max: 24 });
+    const leader = mkInput('Leader (optional)', { max: 24 });
     const b = mkBtn('Create faction + accounts', '', async () => {
       const r = await adminCall('create_faction', { name: name.value.trim(), hicoms: +hc.value, leader: leader.value.trim() });
       if (!r.ok) { toast(r.error); return; }
       name.value = ''; leader.value = '';
       showCreds(`${r.data.faction.name}: logins`, 'Give each person their own username and password. They are shown only now.', r.data.accounts.map((a) => ({ label: a.title, username: a.username, password: a.password })));
     });
-    b.className = 'ghost full'; b.style.padding = '8px';
+    b.className = 'ghost pri full';
     f.append(name, hc, leader, b); card.append(f);
-    card.append(el('p', 'note', 'Creates a Faction Leader plus the HICOM accounts you pick. Each person picks their own callsign when they sign in.'));
+    card.append(el('p', 'note', 'Makes a faction leader plus the HICOM accounts you pick.'));
     body.append(card);
 
     if (!adminData.factions.length) body.append(el('div', 'ad-empty', 'No joint-op factions yet.'));
     for (const fa of adminData.factions) {
       const c = el('div', 'ad-card'), h = el('h4', '');
-      h.append(document.createTextNode(fa.name), el('span', 'tg ' + (fa.enabled ? 'on' : 'off'), fa.enabled ? 'ACTIVE' : 'SWITCHED OFF'));
+      h.append(document.createTextNode(fa.name), el('span', 'tg ' + (fa.enabled ? 'on' : 'off'), fa.enabled ? 'Active' : 'Switched off'));
       h.append(mkBtn(fa.enabled ? 'Switch off' : 'Switch on', '', async () => {
-        if (fa.enabled && !confirm(`Switch off ${fa.name}? Everyone in this faction is signed out now and can't sign in until you switch it back on.`)) return;
+        if (fa.enabled && !await ask({ title: `Switch off ${fa.name}?`, text: "Everyone in this faction is signed out now, and can't sign in until you switch it back on.", ok: 'Switch off', danger: true })) return;
         const r = await adminCall('faction_enabled', { factionId: fa.id, enabled: !fa.enabled }); if (!r.ok) toast(r.error);
       }));
-      h.append(mkBtn('Rename', '', async () => { const n = prompt('New name for this faction:', fa.name); if (n == null) return; const r = await adminCall('rename_faction', { factionId: fa.id, name: n }); if (!r.ok) toast(r.error); }));
-      h.append(mkBtn('Delete faction', 'dng', async () => {
-        if (!confirm(`Delete ${fa.name} and ALL ${fa.users.length} of its accounts? This can't be undone.`)) return;
+      h.append(mkBtn('Rename', '', async () => { const n = await ask({ title: 'Rename faction', input: fa.name, ok: 'Rename' }); if (n == null) return; const r = await adminCall('rename_faction', { factionId: fa.id, name: n }); if (!r.ok) toast(r.error); }));
+      h.append(mkBtn('Delete', 'dng', async () => {
+        if (!await ask({ title: `Delete ${fa.name}?`, text: `This also deletes all ${fa.users.length} of its accounts. It can't be undone.`, ok: 'Delete faction', danger: true })) return;
         const r = await adminCall('delete_faction', { factionId: fa.id }); if (!r.ok) toast(r.error);
       }));
       c.append(h);
@@ -1575,31 +1755,31 @@
         un.value = ''; ti.value = '';
         showCreds(`Added to ${fa.name}`, 'Give them this username and password. The password is shown only now.', [{ label: r.data.user.title, username: r.data.user.username, password: r.data.password }]);
       });
-      add.className = 'ghost full'; add.style.padding = '7px';
+      add.className = 'ghost full';
       af.append(un, ti, add); c.append(af);
       body.append(c);
     }
   }
 
   function renderAdminOnline(body) {
-    const card = el('div', 'ad-card'); card.append(el('h4', '', `Signed in now (${adminData.online.length})`));
+    const card = el('div', 'ad-card'); card.append(el('h4', '', `${adminData.online.length} online`));
     if (adminData.online.length > 1) {
-      const all = mkBtn('Disconnect everyone (except whoever is talking)', '', () => {
-        if (confirm('Disconnect everyone you manage who is not talking right now? They keep their sign-in and can reconnect with one click. When nobody is connected, the server can sleep.')) send({ type: 'mod_disconnect_all' });
+      const all = mkBtn('Disconnect everyone', '', async () => {
+        if (await ask({ title: 'Disconnect everyone?', text: 'Everyone you manage is disconnected, except whoever is talking. They stay signed in and can reconnect with one click.', ok: 'Disconnect everyone' })) send({ type: 'mod_disconnect_all' });
       });
-      all.classList.add('full'); card.append(all);
+      card.firstChild.append(all);
     }
     for (const o of adminData.online) {
       const row = el('div', 'ad-row'), who = el('div', 'who');
       who.append(el('span', 'odot on'), el('b', '', o.callsign), el('span', 'tg', '@' + o.username));
       const rt = roleTag(o); if (rt) who.append(rt);
       if (o.tag) who.append(el('span', 'tg', o.tag));
-      who.append(el('small', '', o.channels.length ? 'In: ' + o.channels.join(', ') : 'Not in any channel'));
+      who.append(el('small', '', o.channels.length ? o.channels.join(', ') : 'Not on any channel'));
       row.append(who);
       const acts = el('div', 'acts');
       if (iCanManage(o.role) && !isMeUser(o.username)) acts.append(mkBtn('Disconnect', '', () => send({ type: 'mod_disconnect', id: o.id })));   // AFK: they keep their sign-in and reconnect with one click
-      if (iCanManage(o.role) && !isMeUser(o.username)) acts.append(mkBtn('Sign out of Roger', 'dng', () => {
-        if (confirm(`Sign ${o.callsign} (@${o.username}) out of Roger? They can sign back in.`)) send({ type: 'mod_kick_app', id: o.id });
+      if (iCanManage(o.role) && !isMeUser(o.username)) acts.append(mkBtn('Sign out', 'dng', async () => {
+        if (await ask({ title: `Sign out ${o.callsign}?`, text: 'They need their password to sign back in.', ok: 'Sign out', danger: true })) send({ type: 'mod_kick_app', id: o.id });
       }));
       row.append(acts); card.append(row);
     }
@@ -1618,7 +1798,7 @@
     const card = el('div', 'ad-card'); card.append(el('h4', '', 'Recent activity'));
     for (const a of adminData.audit) {
       const row = el('div', 'ad-row');
-      row.append(el('span', 'tg', fmtTime(a.at)), el('span', '', `${a.actor} ${AUDIT[a.action] || a.action} ${a.target}${a.detail ? ' (' + a.detail + ')' : ''}`));
+      row.append(el('time', '', fmtTime(a.at)), el('span', 'logt', `${a.actor} ${AUDIT[a.action] || a.action} ${a.target}${a.detail ? ' (' + a.detail + ')' : ''}`));
       card.append(row);
     }
     if (!adminData.audit.length) card.append(el('div', 'ad-empty', 'Nothing yet.'));
@@ -1626,12 +1806,12 @@
   }
 
   function renderAdmin() {
-    if (curPage().p !== 'admin' || !adminData || !me) return;
+    if (basePage().p !== 'admin' || !adminData || !me) return;
     document.querySelectorAll('#adTabs button').forEach((b) => b.classList.toggle('on', b.dataset.at === adTab));
     $('adWho').textContent = `${me.user.role === 'admin' ? 'Owner' : 'Moderator'} · ${me.user.username}`;
     const w = $('adWarn');
     if (adminData.storage === 'file' && me.user.role === 'admin') {
-      w.textContent = 'Accounts are saved on temporary storage here. They will be LOST when the server restarts. Set DATABASE_URL on your host (see the README).'; w.classList.remove('hidden');
+      w.textContent = 'Accounts are on temporary storage and will be lost when the server restarts. Set DATABASE_URL on your host (see the README).'; w.classList.remove('hidden');
     } else w.classList.add('hidden');
     const body = $('adBody'), scroll = $('pageAdmin').scrollTop;
     const focusSearch = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.search;
@@ -1644,79 +1824,69 @@
   $('adTabs').addEventListener('click', (e) => {
     if (e.target.dataset && e.target.dataset.at) { adTab = e.target.dataset.at; if (document.activeElement) document.activeElement.blur(); renderAdmin(); refreshAdmin(); }
   });
-  $('adBack').onclick = () => back();
-  $('adminBtn').onclick = () => go({ p: 'admin' });
+  $('adminBtn').onclick = () => (curPage().p === 'admin' ? back() : go({ p: 'admin' }));
 
   // The people list for one channel (works for channels you haven't joined too, so you can look before you join).
-  let pcDrag = false;
-  function renderChannelPage(force) {
-    const pg = curPage(); if (pg.p !== 'channel' || (pcDrag && !force)) return;
-    const name = pg.name, c = chState.find((x) => x.name === name), isJ = joined.has(name), members = c ? c.members : [];
-    const myId = me ? me.id : -1;
-    $('pcName').textContent = name;
-    $('pcCount').textContent = c ? `${members.length} ${members.length === 1 ? 'person' : 'people'} on this channel` : 'This channel is empty or closed';
-    const d = $('pcDesc'); if (c && c.desc) { d.textContent = c.desc; d.classList.remove('hidden'); } else d.classList.add('hidden');
-    const openNet = !!(c && c.mode === 'open');
-    $('pcModeTag').textContent = openNet ? 'OPEN NET' : 'ONE AT A TIME'; $('pcModeTag').className = 'tg ' + (openNet ? 'on' : '');
-    $('pcModeNote').textContent = openNet ? 'Everyone can talk at once on every channel; you hear them mixed.' : 'One person talks at a time across ALL channels; everyone else queues. This setting applies to every channel.';
-    $('pcModeCtl').classList.toggle('hidden', !(isStaff() && c));
-    if (document.activeElement !== $('pcMode')) $('pcMode').value = openNet ? 'open' : 'queue';
-    $('pcJoin').textContent = isJ ? 'Leave channel' : 'Join channel';
-    $('pcTx').classList.toggle('hidden', !isJ); $('pcHist').classList.toggle('hidden', !isJ);
-    $('pcTx').textContent = tx === name ? '✓ Your talk channel' : 'Talk on this channel';
-    const q = $('pcFilter').value.trim().toLowerCase();
-    const list = members.filter((m) => !q || m.name.toLowerCase().includes(q))
-      .sort((a, b) => ((talkersOf(c).includes(b.id)) - (talkersOf(c).includes(a.id))) || ((b.id === myId) - (a.id === myId)) || a.name.localeCompare(b.name));
-    const box = $('pcList'), scroll = $('pageChannel').scrollTop; box.replaceChildren();
-    if (!list.length) box.append(el('p', 'note', members.length ? 'No one matches that search.' : 'Nobody is on this channel right now.'));
-    for (const m of list) {
-      const isMe = m.id === myId, talking = !!c && talkersOf(c).includes(m.id);
-      const row = el('div', 'pm' + (isMe ? ' me' : '') + (talking ? ' talk' : ''));
-      row.append(el('div', 'av', (m.name[0] || '?').toUpperCase()));
-      const nm = el('div', 'nm'); nm.append(el('b', '', m.name));
-      if (isMe) nm.append(el('span', 'tag', 'you'));
-      if (ROLE_LABEL[m.role]) nm.append(el('span', 'tag', ROLE_LABEL[m.role]));
-      if (m.tag) nm.append(el('span', 'tag', m.tag));                       // e.g. "Delta Company · HICOM 1"
-      if (m.u && isStaff()) nm.append(el('span', 'tag', '@' + m.u));         // only moderators get to see the account behind a callsign
-      if (talking) nm.append(el('span', 'tag live', 'talking'));
-      if (m.mute) nm.append(el('span', 'tag bad', 'muted'));                // set by a moderator
-      if (m.deaf) nm.append(el('span', 'tag bad', 'deafened'));
-      row.append(nm);
-      if (!isMe) {                                       // per-person volume, right where you see them
-        const vr = el('div', 'vrow'), r = el('input'), v = el('span', 'v');
-        r.type = 'range'; r.min = 0; r.max = 200; r.value = Math.round((vols[m.name] != null ? vols[m.name] : 1) * 100); v.textContent = r.value + '%';
-        r.onpointerdown = () => { pcDrag = true; };
-        r.oninput = () => { v.textContent = r.value + '%'; vols[m.name] = r.value / 100; store.set('vols', vols); const g = spk.get(m.name); if (g) g.gain.value = vols[m.name]; };
-        vr.append(r, v); row.append(vr);
+  let openPerson = 0;
+  const RANK = (c, myId) => { const t = new Set(talkersOf(c)); return (a, b) => (t.has(b.id) - t.has(a.id)) || ((b.id === myId) - (a.id === myId)) || a.name.localeCompare(b.name); };
+  function setVol(name, v) { vols[name] = v; store.set('vols', vols); const g = spk.get(name); if (g) g.gain.value = v; }
+  function personRow({ m: first }) {
+    const id = first.id, box = el('div', 'pm'), top = el('button', 'pm-top'), av = avatar(first.name), nm = el('div', 'nm'), nameB = el('b'), pct = el('span', 'volpct'), chev = icon('down');
+    const more = el('div', 'pm-more'), vr = el('div', 'vrow'), r = el('input'), v = el('span', 'v'), act = el('div', 'pmact'); let m = first, tagKey = '', actKey = '';
+    top.type = 'button'; chev.classList.add('chev'); nm.append(nameB); top.append(av, nm, pct, chev);
+    r.type = 'range'; r.min = 0; r.max = 200; vr.append(icon('vol'), r, v); more.append(vr, act); box.append(top, more);
+    top.onclick = () => { if (me && id === me.id) return; openPerson = openPerson === id ? 0 : id; renderChannelPage(); };
+    r.oninput = () => { txt(v, r.value + '%'); setVol(m.name, r.value / 100); txt(pct, r.value === '100' ? '' : r.value + '%'); };
+    box._upd = ({ m: now, talking, ch }) => {
+      m = now; const isMe = me && id === me.id, open = openPerson === id && !isMe;
+      box.className = 'pm' + (isMe ? ' me' : '') + (talking ? ' talk' : '') + (open ? ' open' : ''); top.disabled = false; chev.classList.toggle('hidden', !!isMe); top.setAttribute('aria-expanded', open);
+      setAvatar(av, m.name); txt(nameB, m.name);
+      const tags = [isMe && ['tag', 'You'], ROLE_LABEL[m.role] && ['tag', ROLE_LABEL[m.role]], m.tag && ['tag', m.tag], m.u && isStaff() && ['tag', '@' + m.u], talking && ['tag live', 'Talking'], m.mute && ['tag bad', 'Muted'], m.deaf && ['tag bad', 'Deafened']].filter(Boolean), tk = tags.join('|');
+      if (tk !== tagKey) { tagKey = tk; while (nameB.nextSibling) nameB.nextSibling.remove(); tags.forEach(([c, t]) => nm.append(el('span', c, t))); }
+      const vol = Math.round((vols[m.name] != null ? vols[m.name] : 1) * 100); txt(pct, isMe || vol === 100 ? '' : vol + '%');
+      if (document.activeElement !== r) { r.value = vol; paintRange(r); } txt(v, r.value + '%'); r.setAttribute('aria-label', 'Volume for ' + m.name);
+      const ak = !isMe && iCanManage(m.role) ? `${ch}|${!!m.mute}|${!!m.deaf}` : '';
+      if (ak !== actKey) {                               // moderator buttons
+        actKey = ak; act.replaceChildren(); if (!ak) return;
+        act.append(mkBtn(m.mute ? 'Unmute' : 'Mute', '', () => send({ type: 'mod_restrict', ch, id, mute: !m.mute })),      // can't talk on this channel
+          mkBtn(m.deaf ? 'Undeafen' : 'Deafen', '', () => send({ type: 'mod_restrict', ch, id, deaf: !m.deaf })),           // can't hear this channel
+          mkBtn('Disconnect', '', () => send({ type: 'mod_disconnect', id })),                                               // AFK: off every channel, reconnects with one click
+          mkBtn('Kick from channel', 'dng', async () => { if (await ask({ title: `Kick ${m.name}?`, text: `They leave ${ch} and can't rejoin it for 10 minutes.`, ok: 'Kick', danger: true })) send({ type: 'mod_kick_channel', ch, id }); }),
+          mkBtn('Sign out', 'dng', async () => { if (await ask({ title: `Sign out ${m.name}?`, text: 'They need their password to sign back in.', ok: 'Sign out', danger: true })) send({ type: 'mod_kick_app', id }); }));
       }
-      if (!isMe && iCanManage(m.role)) {                // moderator buttons
-        const act = el('div', 'pmact');
-        act.append(mkBtn(m.mute ? 'Unmute' : 'Mute', '', () => send({ type: 'mod_restrict', ch: name, id: m.id, mute: !m.mute })));      // can't talk on this channel
-        act.append(mkBtn(m.deaf ? 'Undeafen' : 'Deafen', '', () => send({ type: 'mod_restrict', ch: name, id: m.id, deaf: !m.deaf })));  // can't hear this channel
-        act.append(mkBtn('Kick from channel', 'dng', () => {
-          if (confirm(`Remove ${m.name} from ${name}? They can't rejoin it for 10 minutes.`)) send({ type: 'mod_kick_channel', ch: name, id: m.id });
-        }));
-        act.append(mkBtn('Disconnect', '', () => send({ type: 'mod_disconnect', id: m.id })));   // AFK: off every channel, reconnects with one click
-        act.append(mkBtn('Sign out of Roger', 'dng', () => {
-          if (confirm(`Sign ${m.name} out of Roger entirely? They can sign back in with their password.`)) send({ type: 'mod_kick_app', id: m.id });
-        }));
-        row.append(act);
-      }
-      box.append(row);
-    }
-    $('pageChannel').scrollTop = scroll;
+    };
+    return box;
   }
-  window.addEventListener('pointerup', () => { if (pcDrag) { pcDrag = false; renderChannelPage(true); } });
-  $('pcFilter').oninput = () => renderChannelPage(true);
-  $('pcMode').onchange = (e) => { const n = curPage().name; if (n) send({ type: 'mod_set_mode', ch: n, mode: e.target.value }); };
-  $('pcJoin').onclick = () => { const n = curPage().name; if (joined.has(n)) setJoined(n, false); else tryJoin(n); renderChannelPage(true); };
-  $('pcTx').onclick = () => { selectTx(curPage().name); renderChannelPage(true); };
-  $('pcHist').onclick = () => go({ p: 'history', name: curPage().name });
+  function renderChannelPage() {
+    const pg = basePage(); if (pg.p !== 'channel') return;
+    const name = pg.name, c = chState.find((x) => x.name === name), isJ = joined.has(name), members = c ? c.members : [], myId = me ? me.id : -1;
+    txt($('pcName'), name);
+    txt($('pcCount'), c ? (members.length ? `${members.length} ${members.length === 1 ? 'person' : 'people'} here` : 'Nobody here right now') : 'This channel is empty or closed');
+    const d = $('pcDesc'); txt(d, (c && c.desc) || ''); d.classList.toggle('hidden', !d.textContent || tx === name); $('pcName').parentNode.classList.toggle('same', isJ && tx === name);      // (the talk bar above already names it)
+    const openNet = !!(c && c.mode === 'open');
+    txt($('pcModeTag'), openNet ? 'Open net' : 'One at a time'); $('pcModeTag').className = 'tg' + (openNet ? ' on' : '');
+    txt($('pcModeNote'), openNet ? 'Everyone can talk at once, on every channel.' : 'One person talks at a time, across all channels.');
+    $('pcModeCtl').classList.toggle('hidden', !(isStaff() && c)); document.querySelector('.pc-mode').classList.toggle('hidden', !!(isStaff() && c));
+    if (document.activeElement !== $('pcMode')) $('pcMode').value = openNet ? 'open' : 'queue';
+    txt($('pcJoin'), isJ ? 'Leave' : 'Join'); $('pcJoin').className = 'ghost' + (isJ ? '' : ' pri');
+    $('pcTx').classList.toggle('hidden', !isJ); $('pcHist').classList.toggle('hidden', !isJ);
+    txt($('pcTx'), tx === name ? 'Your talk channel' : 'Talk here'); $('pcTx').className = 'ghost' + (isJ ? '' : ' hidden') + (tx === name ? ' sel' : ' pri');
+    $('pcFilter').classList.toggle('hidden', members.length < 9 && !$('pcFilter').value);
+    const q = $('pcFilter').value.trim().toLowerCase(), t = talkersOf(c);
+    const items = members.filter((m) => !q || m.name.toLowerCase().includes(q)).sort(RANK(c, myId)).map((m) => ({ k: m.id, m, ch: name, talking: t.includes(m.id) }));
+    if (!items.length && q) items.push({ k: 'none' });
+    sync($('pcList'), items, (it) => (it.m ? personRow(it) : el('p', 'empty', 'No one matches that search.')));
+  }
+  $('pcFilter').oninput = () => renderChannelPage();
+  $('pcMode').onchange = (e) => { const n = basePage().name; if (n) send({ type: 'mod_set_mode', ch: n, mode: e.target.value }); };
+  $('pcJoin').onclick = () => { const n = basePage().name; setJoined(n, !joined.has(n)); };
+  $('pcTx').onclick = () => selectTx(basePage().name);
+  $('pcHist').onclick = () => go({ p: 'history', name: basePage().name });
 
   // ---------- channels ----------
   // Favorite-channel hotkey schemes (desktop app): slot N = the Nth channel in your list.
   const SLOT_SCHEMES = [
-    ['none', 'Do not use hotkeys', null],
+    ['none', 'Off', null],
     ['num', 'Numpad 1 .. 9', (n) => `Num ${n}`],
     ['ctrlnum', 'Ctrl + Numpad 1 .. 9', (n) => `Ctrl+Num ${n}`],
     ['ctrlaltnum', 'Ctrl + Alt + Numpad 1 .. 9', (n) => `Ctrl+Alt+Num ${n}`],
@@ -1734,7 +1904,7 @@
   function joinedList() {
     return [...order.filter((n) => joined.has(n)), ...[...joined].filter((n) => !order.includes(n))];
   }
-  let rowClickTimer = 0;
+  let rowClickTimer = 0, editCh = false;
   let focusPos = null;                   // keep keyboard focus on a channel's number box while moving it with ↑ / ↓
   function moveTo(name, pos) {
     const list = joinedList().filter((n) => n !== name);
@@ -1769,119 +1939,164 @@
 
   // ---------- render ----------
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  const isWide = () => matchMedia('(min-width: 860px)').matches;
+
+  // One channel in the list. In normal use it's calm: a number, the name, what's going on, how many people. "Edit" shows the
+  // ways to reorder (drag the dots, type a position, or the arrows) and to leave.
+  function channelRow({ name }) {
+    const row = el('div', 'ch'), pos = el('div', 'posbox'), grip = el('span', 'grip'), num = el('input', 'pos'), step = el('div', 'pstep'), up = el('button'), down = el('button');
+    const badge = el('span', 'num'), badgeN = el('span'), eq = el('span', 'eq'), nm = el('div', 'nm'), sub = el('small'), key = el('kbd'), peek = el('button', 'peek'), cnt = el('span'), tog = el('button', 'tog');
+    grip.append(icon('grip')); up.append(icon('up')); down.append(icon('down')); up.type = down.type = peek.type = tog.type = 'button'; step.append(up, down); pos.append(grip, num, step); eq.append(el('i'), el('i'), el('i')); badge.append(badgeN, eq);
+    nm.append(el('b', '', name), sub); peek.append(icon('people'), cnt); row.append(pos, badge, nm, key, peek, tog);
+    num.type = 'text'; num.inputMode = 'numeric'; num.maxLength = 2; num.dataset.name = name; num.setAttribute('aria-label', `Position of ${name}`); up.setAttribute('aria-label', `Move ${name} up`); down.setAttribute('aria-label', `Move ${name} down`);
+    peek.title = `See who is on ${name}`; peek.setAttribute('aria-label', peek.title);
+    const at = () => joinedList().indexOf(name) + 1;
+    row.tabIndex = 0; row.setAttribute('role', 'button');
+    row.onclick = () => {
+      if (editCh && joined.has(name)) return;
+      if (joined.has(name)) { selectTx(name); return; }                    // instant
+      clearTimeout(rowClickTimer); rowClickTimer = setTimeout(() => tryJoin(name), IS_TOUCH ? 0 : 230);    // (a double-click only looks inside, so wait a moment before joining)
+    };
+    row.ondblclick = () => { if (editCh) return; clearTimeout(rowClickTimer); openPerson = 0; go({ p: 'channel', name }); };
+    row.onkeydown = (e) => { if (e.target === row && e.key === 'Enter') row.onclick(); };
+    peek.onclick = (e) => { e.stopPropagation(); clearTimeout(rowClickTimer); openPerson = 0; go({ p: 'channel', name }); };
+    tog.onclick = (e) => { e.stopPropagation(); setJoined(name, !joined.has(name)); };
+    peek.ondblclick = tog.ondblclick = pos.ondblclick = pos.onclick = (e) => e.stopPropagation();
+    up.onclick = () => moveTo(name, at() - 1); down.onclick = () => moveTo(name, at() + 1);
+    num.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === 'ArrowUp') { e.preventDefault(); focusPos = name; moveTo(name, at() - 1); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); focusPos = name; moveTo(name, at() + 1); }
+      else if (e.key === 'Enter') num.blur();
+    };
+    num.onchange = () => moveTo(name, num.value);
+    grip.addEventListener('pointerdown', (e) => {                           // drag to reorder
+      e.preventDefault(); row.classList.add('drag');
+      const box = document.querySelector('.chs'), move = (ev) => {
+        const y = ev.clientY + box.scrollTop, before = [...box.querySelectorAll('.ch.joined')].filter((r) => r !== row && r.offsetTop + r.offsetHeight / 2 < y).length;
+        if (before + 1 !== at()) moveTo(name, before + 1);
+      };
+      const end = () => { row.classList.remove('drag'); for (const [t, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) window.removeEventListener(t, f); };
+      for (const [t, f] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) window.addEventListener(t, f);
+    });
+    row._upd = ({ pos: p, of }) => {
+      const c = chState.find((x) => x.name === name), isJ = joined.has(name), tk = talkersOf(c), t0 = tk.length ? c.members.find((m) => m.id === tk[0]) : null, mine = !!t0 && !!me && t0.id === me.id, n = c ? c.members.length : 0;
+      for (const [k, v] of [['joined', isJ], ['tx', isJ && tx === name], ['talking', !!t0], ['mine', mine]]) row.classList.toggle(k, v);
+      row.setAttribute('aria-label', isJ ? (tx === name ? `${name}, your talk channel` : `Talk on ${name}`) : `Join ${name}`); if (isJ) row.setAttribute('aria-pressed', tx === name); else row.removeAttribute('aria-pressed');
+      row.title = (c && c.desc) || '';
+      txt(badgeN, isJ ? String(p) : '#'); if (document.activeElement !== num) num.value = p || ''; up.disabled = p <= 1; down.disabled = p >= of;
+      const h = isJ && hist.get(name), last = h && h[h.length - 1];
+      txt(sub, t0 ? (mine ? "You're on air" : `${t0.name}${tk.length > 1 ? ` +${tk.length - 1}` : ''} is talking`) : last ? `${last.from === (me && me.name) ? 'You' : last.from}, ${ago(last.ts)}` : (c && c.desc) || (n || sleeping ? '' : 'Empty'));
+      sub.classList.toggle('hidden', !sub.textContent);
+      const own = IS_DESKTOP && hk && hk.keys && hk.keys['ch:' + name], k = isJ ? (own ? prettyKey(own) : slotKeyLabel(p)) : ''; txt(key, k); key.classList.toggle('hidden', !k);
+      txt(cnt, String(n)); peek.classList.toggle('zero', !n);
+      txt(tog, isJ ? 'Leave' : 'Join'); tog.setAttribute('aria-label', `${isJ ? 'Leave' : 'Join'} ${name}`);
+    };
+    return row;
+  }
+  function sectionRow({ k, title }) {
+    const h = el('div', 'sec'), left = el('h2', '', title), tag = el('span', 'tg on hidden', 'Open net'); left.style.cssText = 'display:flex;align-items:center;gap:8px'; const t = el('span', '', title); left.replaceChildren(t, tag); h.append(left);
+    if (k === '#mine') { const b = el('button'); b.type = 'button'; b.onclick = () => { editCh = !editCh; render(); }; h.append(b); h._b = b; }
+    h._upd = (it) => { txt(t, it.title); tag.classList.toggle('hidden', k !== '#mine' || !chState.some((c) => c.mode === 'open')); if (h._b) txt(h._b, editCh ? 'Done' : 'Edit'); };
+    return h;
+  }
+  let listKey = '';
+  function renderChannels() {
+    const box = $('chlist'), names = new Set(chState.map((c) => c.name)); joined.forEach((n) => names.add(n));
+    order = joinedList();                                                        // keep the saved order tidy
+    const rest = [...names].filter((n) => !joined.has(n)); if (!order.length) editCh = false;
+    const items = [];
+    if (order.length) { items.push({ k: '#mine', title: 'Your channels' }); order.forEach((name, i) => items.push({ k: name, name, pos: i + 1, of: order.length })); }
+    if (rest.length) { items.push({ k: '#rest', title: order.length ? 'More channels' : 'Pick a channel to join' }); rest.forEach((name) => items.push({ k: name, name, pos: 0, of: 0 })); }
+    document.querySelector('.chs').classList.toggle('edit', editCh);
+    // When the order changes, rows glide to their new place instead of jumping.
+    const key = items.map((i) => i.k).join('\n'), moved = listKey && key !== listKey && box.children.length < 60 ? new Map([...box.children].map((n) => [n, n.offsetTop])) : null;
+    sync(box, items, (it) => (it.name ? channelRow(it) : sectionRow(it)));
+    if (moved) for (const [n, was] of moved) { const dy = was - n.offsetTop; if (dy && n.isConnected) n.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' }); }
+    listKey = key;
+  }
+
+  // ---- the live voice display inside the talk bar: your microphone while you talk, the other person's voice while they do ----
+  const sig = $('sig'), sigX = sig.getContext('2d'), SIG_N = 90, sigLv = new Float32Array(SIG_N); let sigRaf = 0, sigAt = 0, sigColor = '', talkFrom = 0, lastPtt = 'idle', maxTalk = 60000, rxBuf = null;
+  new ResizeObserver(() => { const d = Math.min(2, window.devicePixelRatio || 1); sig.width = Math.round(sig.clientWidth * d); sig.height = Math.round(sig.clientHeight * d); }).observe(sig);
+  if (!sigX.roundRect) sigX.roundRect = sigX.rect;                         // (older phones: square ends)
+  const hearingNow = () => !selfDeaf && chState.some((c) => joined.has(c.name) && talkersOf(c).some((id) => me && id !== me.id));
+  const sigSource = () => (ptt !== 'idle' ? 'mic' : hearingNow() ? 'rx' : '');
+  function sigLevel(from) {
+    if (from === 'mic') return levelPct / 100;
+    if (from !== 'rx' || !rxAn) return 0;
+    if (!rxBuf) rxBuf = new Float32Array(rxAn.fftSize);
+    rxAn.getFloatTimeDomainData(rxBuf); let s = 0; for (const v of rxBuf) s += v * v; return rmsToPct(Math.sqrt(s / rxBuf.length)) / 100;
+  }
+  function sigDraw(now) {
+    sigRaf = 0; const from = sigSource();
+    if (now - sigAt >= 32) {                                               // about 30 pictures a second is plenty, and light on the game
+      sigAt = now; sigLv.copyWithin(1, 0, SIG_N - 1); sigLv[0] = sigLevel(from);
+      const w = sig.width, h = sig.height, d = w / (sig.clientWidth || 1), bw = 4 * d, step = 7 * d, mid = w / 2; let any = false;
+      sigX.clearRect(0, 0, w, h); sigX.fillStyle = sigColor; sigX.beginPath();
+      for (let i = 0; i < SIG_N && i * step < mid + step; i++) {
+        const lv = Math.max(0, (sigLv[i] - 0.3) / 0.7); if (lv > 0.004) any = true;
+        const bh = Math.max(from ? 3 * d : 0, lv * h * 0.86); if (!bh) continue;
+        for (const x of i ? [mid + i * step, mid - i * step] : [mid]) sigX.roundRect(x - bw / 2, (h - bh) / 2, bw, bh, bw / 2);
+      }
+      sigX.fill();
+      const talking = ptt === 'live' || ptt === 'rec', ms = Date.now() - talkFrom, left = Math.ceil((maxTalk - ms) / 1000), low = ptt === 'live' && left <= 10;
+      txt($('barTime'), !talking ? '' : low ? `${Math.max(0, left)} s left` : `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`); $('barTime').classList.toggle('low', low);
+      if (!from && !any) return;                                             // quiet: stop drawing until something happens
+    }
+    sigRaf = requestAnimationFrame(sigDraw);
+  }
+  function sigWake() { sigColor = getComputedStyle(bar).getPropertyValue('--c').trim(); if (!sigRaf && (sigSource() || $('barTime').textContent)) sigRaf = requestAnimationFrame(sigDraw); }
+
+  function renderConsole() {
+    const ch = txChan(), isJ = joined.has(tx), online = ws && ws.readyState === 1, myId = me ? me.id : -1, open = !!(ch && ch.mode === 'open');
+    const others = talkersOf(ch).filter((id) => id !== myId), named = (id) => (ch && ch.members.find((m) => m.id === id) || { name: 'Someone' }).name;
+    const busy = busyIn(ch) ? (others.length ? { name: named(others[0]) } : floorNow ? { name: floorNow.name, on: floorNow.ch } : { name: 'Someone' }) : null;
+    txt($('txch'), isJ ? tx : 'No channel'); const dsc = $('txdesc'); txt(dsc, (isJ && ch && ch.desc) || ''); dsc.classList.toggle('hidden', !dsc.textContent);
+    // The bar says what is happening and what to do. Where talking is done with a key, it names your key.
+    const tap = cfg.toggleTalk || (hk && hk.pressOnly), k = IS_DESKTOP ? (hk && hk.keys && hk.keys.talk ? ({ Mouse3: 'middle mouse', Mouse4: 'mouse back', Mouse5: 'mouse forward' }[hk.keys.talk] || hk.keys.talk) : 'your talk key') : 'Space';
+    const how = IS_TOUCH ? (tap ? 'Tap' : 'Hold') : `${tap ? 'Press' : 'Hold'} ${k}`, stop = tap || touchLatched ? (IS_TOUCH ? 'Tap to stop' : `Press ${k} to stop`) : 'Let go to stop';
+    $('app').classList.toggle('nap', !!sleeping);
+    const sending = outbox && outbox.state !== 'wait'; if (touchLatched && ptt === 'idle') touchLatched = false;
+    let cls = '', main, sub = '', st, col = 'var(--dim)';
+    if (sleeping) { cls = 'off'; main = 'Asleep'; sub = IS_TOUCH ? 'Tap to reconnect' : `Press ${k} to reconnect`; st = 'Asleep'; }
+    else if (!online) { cls = 'off'; main = me ? 'Reconnecting…' : 'Connecting…'; st = 'Offline'; col = 'var(--red)'; }
+    else if (!isJ) { cls = 'off'; main = 'Join a channel to talk'; st = ''; }
+    else if (myRestr(tx).mute) { cls = 'off'; main = 'Muted here'; sub = 'By a moderator. You can listen'; st = 'Muted'; col = 'var(--red)'; }
+    else if (ptt === 'live' || ptt === 'pending') { cls = 'live'; main = 'On air'; sub = cfg.vox.on && voxActive ? 'Stops when you do' : stop; st = 'On air'; col = 'var(--green)'; }
+    else if (ptt === 'rec') { cls = 'rec'; main = 'Recording'; sub = `Sends when ${busy ? busy.name : 'the channel'} ${busy ? 'finishes' : 'is clear'}`; st = 'In line'; col = 'var(--amber)'; }
+    else if (sending) { cls = 'live'; main = 'Sending your message'; st = 'On air'; col = 'var(--green)'; }
+    else if (busy) { cls = 'busy'; main = busy.name; const wait = cfg.busyMode === 'warn' ? 'Wait for them to finish' : `${how} to get in line`; sub = innerWidth < 380 && !busy.on ? wait : `${busy.on ? `On ${busy.on}` : 'Talking'} · ${wait[0].toLowerCase()}${wait.slice(1)}`; st = 'Busy'; col = 'var(--amber)'; }
+    else { cls = cfg.vox.on ? 'vox' : ''; main = cfg.vox.on ? 'Just speak' : `${how} to talk`; if (open && others.length) sub = `${named(others[0])}${others.length > 1 ? ` +${others.length - 1}` : ''} talking`; else if (cfg.vox.on) sub = 'VOX is on'; st = open ? 'Open net' : 'Clear'; col = 'var(--green)'; }
+    if (isJ && myRestr(tx).deaf) st = "Can't hear"; if (selfDeaf && online) { st = 'Deafened'; col = 'var(--red)'; }
+    if (bar.className !== cls) bar.className = cls; txt($('barMain'), main); txt($('barSub'), sub); txt($('status'), st); $('status').style.color = col; $('status').classList.toggle('hidden', !st);
+    if (ptt !== lastPtt) { if (lastPtt === 'idle' || ptt === 'live') talkFrom = Date.now(); lastPtt = ptt; }
+    const db = $('deafBtn'); db.classList.toggle('on', selfDeaf); db.setAttribute('aria-pressed', selfDeaf); $('deafIc').setAttribute('href', selfDeaf ? '#i-earoff' : '#i-ear'); txt($('deafTx'), selfDeaf ? 'Deafened' : 'Deafen');
+    db.title = selfDeaf ? 'You hear nothing. Press to hear again.' : 'Stop hearing everything. You can still talk.';
+    if (APP && APP.setState) { try { APP.setState(cls || 'ready'); } catch {} }    // colours the Android floating button
+    $('replay').disabled = !isJ;
+    $('outbox').classList.toggle('hidden', !outbox); if (outbox) txt($('outtxt'), outbox.state === 'wait' ? `Your message to ${outbox.ch} is in line` : `Sending to ${outbox.ch}…`);
+    const title = busy ? `${busy.name} · Roger` : 'Roger'; if (document.title !== title) document.title = title;
+    sigWake();
+  }
+
+  function renderRoster() {
+    const ch = txChan(), isJ = joined.has(tx), wide = isWide(), myId = me ? me.id : -1, t = talkersOf(ch), all = ch && isJ ? [...ch.members].sort(RANK(ch, myId)) : [];
+    const LIMIT = wide ? 200 : Math.max(3, Math.floor((innerWidth - (t.length ? 280 : 110)) / 26)); txt($('rosterHead'), isJ ? `${all.length} on ${tx}` : '');
+    const items = all.slice(0, LIMIT).map((m) => ({ k: m.id, m, talk: t.includes(m.id) })); if (all.length > LIMIT) items.push({ k: 'more', more: all.length - LIMIT });
+    document.querySelector('.rosterbox').style.visibility = items.length ? '' : 'hidden';
+    sync($('roster'), items, (it) => {
+      const li = el('li'), open = () => { openPerson = it.m && (!me || it.m.id !== me.id) ? it.m.id : 0; go({ p: 'channel', name: tx }); }; li.onclick = open;
+      if (it.more) { li.className = 'more'; li._upd = (x) => txt(li, `+${x.more}`); return li; }
+      const av = avatar(it.m.name), who = el('span', 'who'), n = el('span'), s = el('small'); who.append(n, s); li.append(av, who);
+      li._upd = ({ m, talk }) => { const mine = m.id === myId; li.className = (mine ? 'me' : '') + (talk ? ' talk' : ''); setAvatar(av, m.name); txt(n, m.name + (mine ? ' (you)' : '')); li.title = m.name;
+        txt(s, [talk ? 'Talking' : '', m.mute ? 'Muted' : '', m.deaf ? 'Deafened' : '', ROLE_LABEL[m.role] || '', m.tag].filter(Boolean).join(' · ')); };
+      return li;
+    });
+  }
 
   function render() {
-    const list = $('chlist'); list.replaceChildren();
-    const names = new Set(chState.map((c) => c.name)); joined.forEach((n) => names.add(n));
-    order = joinedList();                                                        // keep the saved order tidy
-    const ordered = [...order, ...[...names].filter((n) => !joined.has(n))];     // joined first (your order), then the rest
-    for (const name of ordered) {
-      const c = chState.find((x) => x.name === name);
-      const tk = talkersOf(c), talker = tk.length ? c.members.find((m) => m.id === tk[0]) : null, isJoined = joined.has(name);
-      const pos = order.indexOf(name) + 1;
-      const row = el('div', 'ch' + (isJoined ? ' joined' : '') + (tx === name && isJoined ? ' tx' : '') + (talker ? ' talking' : ''));
-      if (c && c.desc) row.title = c.desc;
-      const nm = el('div', 'nm'); nm.append(el('b', '', name));
-      const key = isJoined ? slotKeyLabel(pos) : '';
-      const openTag = c && c.mode === 'open' ? ' · OPEN NET' : '';
-      nm.append(el('small', '', talker ? `🔊 ${talker.name}${tk.length > 1 ? ` +${tk.length - 1}` : ''}${openTag}` : `${c ? c.members.length : 0} on channel` + (key ? ` · ${key}` : '') + openTag));
-      const tog = el('button', 'tog', isJoined ? 'Leave' : 'Join');
-      tog.onclick = (e) => { e.stopPropagation(); if (isJoined) setJoined(name, false); else tryJoin(name); };
-      // One click = join / select (after a brief pause so a double-click doesn't join by accident); double-click = see who's in it.
-      row.onclick = () => { clearTimeout(rowClickTimer); rowClickTimer = setTimeout(() => { if (isJoined) selectTx(name); else tryJoin(name); }, 230); };
-      row.ondblclick = () => { clearTimeout(rowClickTimer); go({ p: 'channel', name }); };
-      const peek = el('button', 'peek'); peek.type = 'button';
-      peek.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="vertical-align:-2px;margin-right:4px"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17" cy="9" r="2.4"/><path d="M17 14c2.4 0 4.2 1.6 4.2 4.2"/></svg>';
-      peek.append(String(c ? c.members.length : 0));
-      peek.title = 'See everyone in this channel (or double-click the channel)';
-      peek.onclick = (e) => { e.stopPropagation(); clearTimeout(rowClickTimer); go({ p: 'channel', name }); };
-      peek.ondblclick = (e) => e.stopPropagation();
-      if (isJoined) {
-        // Type a number to move this channel to that position in your list.
-        // ▲ moves the channel UP the list (number gets smaller: 2 → 1), ▼ moves it down (2 → 3).
-        const box = el('div', 'posbox'), num = el('input', 'pos'), step = el('div', 'pstep');
-        num.type = 'text'; num.inputMode = 'numeric'; num.maxLength = 2; num.value = pos; num.dataset.name = name;
-        num.title = 'Position in your list' + (slotKeyLabel(pos) ? ` (${slotKeyLabel(pos)})` : '');
-        const up = el('button', '', '▲'), down = el('button', '', '▼'); up.type = down.type = 'button';
-        up.title = 'Move up (smaller number)'; down.title = 'Move down (bigger number)';
-        up.disabled = pos <= 1; down.disabled = pos >= order.length;
-        up.onclick = (e) => { e.stopPropagation(); moveTo(name, pos - 1); };
-        down.onclick = (e) => { e.stopPropagation(); moveTo(name, pos + 1); };
-        num.onclick = (e) => e.stopPropagation();
-        num.onkeydown = (e) => {
-          e.stopPropagation();
-          if (e.key === 'ArrowUp') { e.preventDefault(); focusPos = name; moveTo(name, pos - 1); }
-          else if (e.key === 'ArrowDown') { e.preventDefault(); focusPos = name; moveTo(name, pos + 1); }
-          else if (e.key === 'Enter') num.blur();
-        };
-        num.onchange = () => moveTo(name, num.value);
-        step.append(up, down); box.append(num, step); box.onclick = (e) => e.stopPropagation();
-        row.append(box);
-      }
-      row.append(nm, peek, tog);
-      list.append(row);
-    }
-
-    const ch = txChan(), isJ = joined.has(tx), online = ws && ws.readyState === 1;
-    const myId = me ? me.id : -1;
-    const busyBy = busyIn(ch) ? (ch.members.find((m) => m.id === ch.talker) || (floorNow && { name: `${floorNow.name} on ${floorNow.ch}` }) || { name: 'someone' }) : null;
-    const isOpen = !!(ch && ch.mode === 'open'), othersTalking = talkersOf(ch).filter((id) => id !== myId).length;
-    $('txch').textContent = isJ ? tx : '—';
-    const dsc = $('txdesc');
-    if (isJ && ch && ch.desc) { dsc.textContent = ch.desc; dsc.classList.remove('hidden'); } else dsc.classList.add('hidden');
-    // The bar shows what is happening and which key to use; there is no on-screen talk button.
-    const keyName = IS_DESKTOP ? (hk && hk.keys && hk.keys.talk ? ({ Mouse3: 'the middle mouse button', Mouse4: 'the mouse back button', Mouse5: 'the mouse forward button' }[hk.keys.talk] || hk.keys.talk) : 'your talk key') : 'Space';
-    const hold = (what) => (IS_TOUCH ? `hold to ${what}` : `hold ${keyName} to ${what}`);
-    bar.className = '';
-    let t, color = 'var(--dim)', label;
-    const sending = outbox && outbox.state !== 'wait';
-    if (touchLatched && ptt === 'idle') touchLatched = false;
-    if (sleeping) { t = 'Asleep · press Reconnect'; label = IS_TOUCH ? 'Asleep · tap Reconnect' : 'Asleep · press your talk key or Reconnect'; bar.className = 'off'; }
-    else if (!online) { t = 'Reconnecting…'; label = 'Offline'; bar.className = 'off'; }
-    else if (!isJ) { t = 'Join a channel'; label = 'Join a channel to talk'; bar.className = 'off'; }
-    else if (myRestr(tx).mute) { t = 'Muted by a moderator'; color = 'var(--red)'; label = 'Muted by a moderator'; bar.className = 'off'; }
-    else if (ptt === 'live') { t = 'On air'; color = 'var(--amber)'; label = (IS_TOUCH || IS_WEB) ? (touchLatched ? (IS_TOUCH ? 'On air · tap to stop' : 'On air · click to stop') : 'On air · release to stop') : 'On air'; bar.className = 'live'; }
-    else if (ptt === 'pending') { t = 'Keying up…'; color = 'var(--amber)'; label = 'On air'; bar.className = 'live'; }
-    else if (ptt === 'rec') { t = `Busy — ${busyBy ? busyBy.name : 'someone'} · recording`; color = 'var(--amber)'; label = 'Recording · sends when clear'; bar.className = 'rec'; }
-    else if (sending) { t = 'Sending your message…'; color = 'var(--amber)'; label = 'Sending…'; bar.className = 'live'; }
-    else if (busyBy) { t = `Busy — ${busyBy.name}`; color = 'var(--red)'; label = cfg.busyMode === 'warn' ? 'Channel busy' : `Busy · ${hold('queue')}`; bar.className = 'busy'; }
-    else if (isOpen) {                                              // open net: never blocked, even while others are talking
-      t = othersTalking ? `Open net · ${othersTalking} talking` : 'Open net · clear'; color = 'var(--green)';
-      label = cfg.vox.on ? 'OPEN NET · VOX · just speak' : `Open net · ${hold('talk')}`; bar.className = cfg.vox.on ? 'vox' : '';
-    }
-    else if (cfg.vox.on) { t = 'Channel clear'; color = 'var(--green)'; label = 'VOX · just speak'; bar.className = 'vox'; }
-    else { t = 'Channel clear'; color = 'var(--green)'; label = `Ready · ${hold('talk')}`; }
-    const rs = isJ ? myRestr(tx) : { mute: false, deaf: false };
-    if (rs.deaf) t += ' · deafened by a moderator';                  // you can still talk, but hear nothing here
-    if (selfDeaf) t += ' · you are deafened';
-    $('status').textContent = t; $('status').style.color = color; bar.textContent = label;
-    const db = $('deafBtn'); db.classList.toggle('on', selfDeaf); db.innerHTML = selfDeaf ? 'Hearing<br>off' : 'Deafen';
-    db.title = selfDeaf ? 'You are deafened: you hear nothing. Press to hear again.' : 'Stop hearing everything (you can still talk). Press again to hear again.';
-    if (APP && APP.setState) { try { APP.setState(bar.className || 'ready'); } catch {} }    // colours the Android floating button
-    $('replay').disabled = !isJ;
-
-    const ob = $('outbox');
-    if (outbox) {
-      ob.classList.remove('hidden');
-      $('outtxt').textContent = outbox.state === 'wait' ? `Message queued for ${outbox.ch}. Sends when it's clear.` : `Sending your message to ${outbox.ch}…`;
-    } else ob.classList.add('hidden');
-
-    const ro = $('roster'); ro.replaceChildren();
-    if (ch && isJ) {
-      // Busy channels have too many people to list here: show the talker and you first, then a "+N more" link to the full list.
-      const LIMIT = 8;
-      const sorted = [...ch.members].sort((a, b) => ((talkersOf(ch).includes(b.id)) - (talkersOf(ch).includes(a.id))) || ((b.id === myId) - (a.id === myId)) || a.name.localeCompare(b.name));
-      for (const m of sorted.slice(0, LIMIT)) {
-        const isMe = m.id === myId;
-        ro.append(el('li', (isMe ? 'me ' : '') + (talkersOf(ch).includes(m.id) ? 'talk' : ''), m.name + (isMe ? ' (you)' : '') + (m.mute ? ' · muted' : '') + (m.deaf ? ' · deafened' : '')));
-      }
-      if (sorted.length > LIMIT) {
-        const more = el('li', 'more', `+${sorted.length - LIMIT} more ›`);
-        more.onclick = () => go({ p: 'channel', name: tx });
-        ro.append(more);
-      }
-    }
-    if (curPage().p === 'channel') renderChannelPage();
+    renderChannels(); renderConsole(); renderRoster(); renderChannelPage();
     if (!$('settings').classList.contains('hidden')) { renderPeople(); renderChannelKeys(); renderSlots(); }
     if (focusPos) { const n = document.querySelector(`#chlist input.pos[data-name="${CSS.escape(focusPos)}"]`); focusPos = null; if (n) { n.focus(); n.select(); } }
     updateOverlay();
@@ -1935,8 +2150,8 @@
         v.textContent = r.value + '%'; vols[name] = r.value / 100; store.set('vols', vols);
         const g = spk.get(name); if (g) g.gain.value = vols[name];
       };
-      row.append(el('span', 'n', name), r, v);
-      box.append(row);
+      r.setAttribute('aria-label', 'Volume for ' + name); row.append(el('span', 'n', name), r, v);
+      box.append(row); paintRange(r);
     }
   }
 
@@ -1963,7 +2178,7 @@
 
   function meterLoop() {
     if ($('settings').classList.contains('hidden')) { meterRaf = 0; return; }
-    document.querySelectorAll('.mbar').forEach((b) => { b.style.width = levelPct + '%'; });
+    document.querySelectorAll('.mbar').forEach((b) => { b.style.setProperty('--l', levelPct.toFixed(1) + '%'); });
     meterRaf = requestAnimationFrame(meterLoop);
   }
 
@@ -1972,12 +2187,12 @@
     const box = $('alertRows'); box.replaceChildren();
     for (const [k, label] of ALERT_DEFS) {
       const row = el('div', 'arow');
-      const cb = el('input'); cb.type = 'checkbox'; cb.checked = cfg.alerts[k].on;
+      const cb = el('input'); cb.type = 'checkbox'; cb.setAttribute('aria-label', label); cb.checked = cfg.alerts[k].on;
       cb.onchange = () => { cfg.alerts[k].on = cb.checked; saveCfg(); };
       const sel = el('select'); for (const [id, nm] of Object.entries(SOUND_NAMES)) { const o = el('option', '', nm); o.value = id; sel.append(o); }
       sel.value = cfg.alerts[k].snd;
       sel.onchange = () => { cfg.alerts[k].snd = sel.value; saveCfg(); if (SOUNDS[sel.value]) SOUNDS[sel.value](); };
-      const test = el('button', 'ghost', 'Test'); test.type = 'button';
+      const test = el('button', 'mini', 'Play'); test.type = 'button';
       test.onclick = () => { if (SOUNDS[cfg.alerts[k].snd]) SOUNDS[cfg.alerts[k].snd](); };
       row.append(cb, el('span', '', label), sel, test); box.append(row);
     }
@@ -1986,17 +2201,17 @@
   // control tab (desktop hotkeys)
   const MOUSE_NAMES = { Mouse3: 'Middle mouse button', Mouse4: 'Mouse back button (4)', Mouse5: 'Mouse forward button (5)' };
   const prettyKey = (a) => MOUSE_NAMES[a] || a;
-  const keyLabel = (id) => (hk.keys[id] ? prettyKey(hk.keys[id]) + (hk.failed[id] ? ' (unavailable)' : '') : 'none');
+  const keyLabel = (id) => (hk.keys[id] ? prettyKey(hk.keys[id]) + (hk.failed[id] ? ' (unavailable)' : '') : 'Not set');
   function captureKey(id, done) {
-    const kb = done.kbd, old = kb.textContent; kb.textContent = 'press a key or a mouse button…';
-    const finish = () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('mousedown', onMouse, true); };
+    const kb = done.kbd, old = kb.textContent; kb.textContent = 'Press a key…'; kb.classList.remove('none'); kb.classList.add('capturing');
+    const finish = () => { kb.classList.remove('capturing'); window.removeEventListener('keydown', onKey, true); window.removeEventListener('mousedown', onMouse, true); };
     const onKey = async (e) => {
       if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
       e.preventDefault(); e.stopPropagation();
       finish();
       if (e.code === 'Escape') { kb.textContent = old; return; }
       const r = await window.bhr.setHotkey(id, { code: e.code, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey });
-      hk = r; if (!r.ok) alert(r.error);
+      hk = r; if (!r.ok) toast(r.error);
       renderHotkeys();
     };
     // Middle, back and forward mouse buttons can be used too (left and right clicks are ignored so you can still click around).
@@ -2006,7 +2221,7 @@
       e.preventDefault(); e.stopPropagation();
       finish();
       const r = await window.bhr.setHotkey(id, { mouse: m });
-      hk = r; if (!r.ok) alert(r.error);
+      hk = r; if (!r.ok) toast(r.error);
       renderHotkeys();
     };
     window.addEventListener('keydown', onKey, true);
@@ -2019,9 +2234,9 @@
     box.replaceChildren();
     if (!names.size) box.append(el('p', 'note', 'Join a channel to give it a talk key.'));
     for (const name of names) {
-      const id = 'ch:' + name, row = el('div', 'krow'), kb = el('kbd', '', keyLabel(id));
-      const set = el('button', 'ghost', 'Set'); set.type = 'button'; set.onclick = () => captureKey(id, { kbd: kb });
-      const clr = el('button', 'ghost', 'Clear'); clr.type = 'button';
+      const id = 'ch:' + name, row = el('div', 'krow'), kb = el('kbd', hk.keys[id] ? '' : 'none', keyLabel(id));
+      const set = el('button', 'mini', 'Change'); set.type = 'button'; set.onclick = () => captureKey(id, { kbd: kb });
+      const clr = el('button', 'mini', 'Clear'); clr.type = 'button';
       clr.onclick = async () => { hk = await window.bhr.clearHotkey(id); renderHotkeys(); };
       row.append(el('span', 'lbl', name), kb, set, clr); box.append(row);
     }
@@ -2037,14 +2252,14 @@
     list.slice(0, 9).forEach((name, i) => {
       const k = slotKeyLabel(i + 1), bad = hk.failed && hk.failed['slot:' + (i + 1)];
       const row = el('div', 'krow');
-      row.append(el('span', 'lbl', `${i + 1}   ${name}`), el('kbd', '', k ? k + (bad ? ' (unavailable)' : '') : '—'));
+      row.append(el('span', 'lbl', `${i + 1}  ${name}`), el('kbd', '', k ? k + (bad ? ' (unavailable)' : '') : '—'));
       box.append(row);
     });
     if (list.length > 9) box.append(el('p', 'note', 'Only your first 9 channels get a hotkey slot.'));
   }
   function renderHotkeys() {
     if (!IS_DESKTOP) return;
-    $('kTalk').textContent = keyLabel('talk'); $('kRepeat').textContent = keyLabel('repeat'); $('kDeafen').textContent = keyLabel('deafen');
+    for (const [k, id] of [['kTalk', 'talk'], ['kRepeat', 'repeat'], ['kDeafen', 'deafen']]) { $(k).textContent = keyLabel(id); $(k).classList.toggle('none', !hk.keys[id]); }
     renderChannelKeys(); renderSlots(); render();
   }
 
@@ -2053,8 +2268,8 @@
     $('selBusy').value = cfg.busyMode;
     if (me) {
       const u = me.user, kind = u.role === 'admin' ? 'Owner' : u.role === 'mod' ? 'Moderator' : u.role === 'joint' ? [u.faction, u.title].filter(Boolean).join(' · ') : 'Member';
-      $('acctWho').textContent = `Signed in as ${u.username} · ${kind}`;
-      $('csInput').value = me.name; $('csStatus').textContent = 'This is the name others see. You can change it any time.'; $('csStatus').style.color = '';
+      $('acctWho').textContent = `${u.username} · ${kind}`;
+      $('csInput').value = me.name; $('csStatus').textContent = 'The name others see.'; $('csStatus').style.color = '';
       $('pwStatus').textContent = '';
     }
     $('cNs').checked = cfg.ns; $('cEc').checked = cfg.ec; $('cAgc').checked = cfg.agc; $('cBoost').checked = cfg.boost; $('cToggle').checked = cfg.toggleTalk;
@@ -2063,6 +2278,7 @@
     $('cVox').checked = cfg.vox.on; $('voxThr').value = cfg.vox.thr; $('voxThrVal').textContent = cfg.vox.thr;
     $('voxHang').value = Math.round(cfg.vox.hang * 10); $('voxHangVal').textContent = cfg.vox.hang.toFixed(1) + 's';
     $('voxMark').style.left = cfg.vox.thr + '%';
+    paintRanges();
   }
 
   // Settings is a page like any other: the router calls these when you arrive at / leave it.
@@ -2076,6 +2292,8 @@
     if (!meterRaf) meterLoop();
   }
   $('gear').onclick = () => go({ p: 'settings' });
+  $('hintX').onclick = () => { store.set('hintOff', 1); $('hintRow').classList.add('hidden'); };
+  if (store.get('hintOff', 0)) $('hintRow').classList.add('hidden');
   $('setclose').onclick = () => back();
   $('settings').addEventListener('pointerdown', (e) => { if (e.target === $('settings')) back(); });
 
@@ -2094,7 +2312,7 @@
 
   $('selIn').onchange = async (e) => {
     store.set('inputId', e.target.value);
-    try { await openMic(e.target.value); } catch { alert('Could not use that microphone.'); }
+    try { await openMic(e.target.value); } catch { toast('Could not use that microphone.'); }
     refreshDevices();
   };
   $('selOut').onchange = async (e) => { store.set('outputId', e.target.value); await setOutput(e.target.value); };
@@ -2152,23 +2370,11 @@
   }
   // ---- hold vs toggle talking, and the matching help text on every kind of device ----
   function refreshTalkHints() {
-    const t = cfg.toggleTalk;
-    $('toggleNote').textContent = t
-      ? 'Toggle mode is ON: tap your talk key or button once to go on air, and tap again to stop. Turn it off to go back to hold-to-talk.'
-      : 'Off (default): you only transmit while you hold the key or button, and you are off the air as soon as you let go.';
-    const busy = ' If someone is talking, keep holding to record; it sends when they finish.';
-    const busyT = ' If someone is talking, your message is recorded and sent when they finish.';
-    let hint, note = null;
-    if (IS_DESKTOP) hint = (t ? 'Tap your talk key to go on air and tap it again to stop (change keys in Settings → Control).' : 'Hold your talk key to talk and let go to stop (change it in Settings → Control).') + busyT;
-    else if (IS_TOUCH) {
-      hint = (t ? 'Tap the big button to go on air and tap again to stop.' : 'Hold the big button to talk and let go to stop.') + (t ? busyT : busy);
-      note = t ? 'Tap the big button at the bottom to go on air, and tap it again to stop.' : 'Hold the big button at the bottom to talk. When you let go, you are off the air.';
-    } else {
-      hint = (t ? 'Press Space (or click the bar above) to go on air, and again to stop.' : 'Hold Space (or click and hold the bar above) to talk.') + (t ? busyT : busy) + ' (The Roger desktop app adds keys that work while you are in the game.)';
-      note = (t ? 'Press <kbd>Space</kbd> (or click the big bar at the top) to go on air and again to stop.' : 'Hold <kbd>Space</kbd> to talk, or click and hold the big bar at the top. You are off the air as soon as you let go.') + ' Install the Roger desktop app to get keys that work while you\'re in the game.';
-    }
-    $('hint').textContent = hint;
-    if (note !== null) { const n = $('browserCtl').querySelector('.note'); if (n) n.innerHTML = note; }
+    const t = cfg.toggleTalk, once = hk && hk.pressOnly, what = IS_TOUCH ? 'the big button' : IS_DESKTOP ? 'your talk key' : 'Space, or click the talk bar,';
+    $('toggleNote').textContent = t ? 'On: tap once to go on air, tap again to stop.' : 'Off: you are on air only while you hold.';
+    $('hint').textContent = (once ? 'Press your talk key once to talk and again to stop. ' : '') + (cfg.busyMode === 'warn' ? 'Two beeps mean someone else is talking.' : `If someone is talking, ${t || once ? 'talk anyway' : 'keep holding'}: Roger records you and sends it when they finish.`) + (IS_DESKTOP ? ' Change your keys in Settings.' : '');
+    const n = $('browserCtl').querySelector('.note'); if (n) n.textContent = `${t ? 'Tap' : 'Hold'} ${what} to talk.` + (IS_TOUCH ? '' : ' The Roger desktop app adds keys that work while you are in the game.');
+    render();
   }
   $('cToggle').onchange = (e) => {
     cfg.toggleTalk = e.target.checked; saveCfg();
@@ -2183,12 +2389,11 @@
   // ---------- desktop app extras ----------
   if (IS_DESKTOP) {
     $('desktopGen').classList.remove('hidden'); $('desktopCtl').classList.remove('hidden');
-    $('hint').textContent = 'Hold your talk key to talk (change it in Settings → Control). Tap it to stay on air, tap again to release. If someone is talking, your message is recorded and sent when they finish.';
     // Windows only reports key *presses* to global hotkeys, but while a key is held it keeps repeating them.
     // Default (hold mode): you transmit while the key is held and go off the air as soon as the repeats stop.
     // A held key only starts repeating after the PC's "repeat delay" (about half a second), so after a press we wait that long
     // (plus a margin) for the first repeat; no repeat means it was only a tap and we release. The delay is learned and remembered.
-    // Toggle mode (Settings → Control): hold the key = talk until you let go; tap the key = stay on air, tap again to release.
+    // Toggle mode (Settings → Keys): hold the key = talk until you let go; tap the key = stay on air, tap again to release.
     let talkOwner = null; const ks = {};
     let keyDelay = +store.get('repeatDelay', 850) || 850;         // ms between a key press and its first auto-repeat on this PC
     const firstDelay = () => Math.min(1500, keyDelay + 250);
@@ -2282,7 +2487,7 @@
       window.bhr.getCloseMode().then((m) => { $('selClose').value = m; });
       window.bhr.onCloseMode((m) => { $('selClose').value = m; });
       $('selClose').onchange = (e) => window.bhr.setCloseMode(e.target.value);
-      $('quitBtn').onclick = () => { if (confirm('Quit Roger completely? You will stop hearing your channels.')) window.bhr.quitApp(); };
+      $('quitBtn').onclick = async () => { if (await ask({ title: 'Quit Roger?', text: "You'll stop hearing your channels.", ok: 'Quit' })) window.bhr.quitApp(); };
     }
     if (window.bhr.getUpdate) {          // (older installed versions don't have the updater)
       const showUpd = (s) => {
@@ -2305,7 +2510,7 @@
     }
     window.bhr.getHotkeys().then((r) => {
       hk = r; render();
-      if (r && r.pressOnly) $('hint').textContent = 'Press your talk key once to talk and again to stop (change the key in Settings → Control). If someone is talking, your message is recorded and sent when they finish.';
+      if (r && r.pressOnly) refreshTalkHints();
     });
     $('selSlots').onchange = async (e) => { hk = await window.bhr.setSlotScheme(e.target.value); renderSlots(); render(); };
     window.bhr.getOverlay().then((c) => { $('cOverlay').checked = c.on; $('selOvPos').value = c.pos; });
@@ -2321,8 +2526,6 @@
   } else {
     $('browserCtl').classList.remove('hidden');
     if (IS_TOUCH) {
-      $('hint').textContent = 'Hold the big button to talk. Tap it quickly to stay on air, tap again to stop. If someone is talking, keep holding to record; it sends when they finish.';
-      $('browserCtl').querySelector('.note').textContent = 'Hold the big button at the bottom to talk, or tap it once to stay on air and tap again to stop.';
       $('touchGen').classList.remove('hidden');
       $('ecNote').classList.remove('hidden');
       $('cKeepAlive').checked = cfg.keepAlive;
@@ -2343,8 +2546,6 @@
         call('setFloat', cfg.floatBtn, false); call('setVolKey', cfg.volKey); call('setBtMic', cfg.btMic);
       }
     } else {
-      $('hint').textContent = 'Hold Space (or click and hold the bar above) to talk. If someone is talking, keep holding to record. It sends when they finish. (The Roger desktop app adds keys that work while you are in the game.)';
-      $('browserCtl').querySelector('.note').innerHTML = 'Hold <kbd>Space</kbd> to talk, or click and hold the big bar at the top. A quick click keeps you on air; click again to stop. Install the Roger desktop app to get keys that work while you\'re in the game.';
       // Safari on a Mac asks about the microphone every time unless told otherwise.
       if (/Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|OPR|Android/.test(navigator.userAgent) && !/iPhone|iPad|iPod/.test(navigator.userAgent)) {
         const t = document.createElement('p'); t.className = 'note';
@@ -2394,7 +2595,8 @@
   $('joinBtn').onclick = async () => {
     const name = $('resumeCall').value.trim() || store.get('uname', '');
     store.set('name', name); $('loginErr').textContent = '';
-    await startSession();
+    setBusy($('joinBtn'), 'Joining…');
+    if (!await startSession()) setBusy(null);
   };
   $('resumeCall').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('joinBtn').click(); } };
   $('otherBtn').onclick = () => { token = ''; store.set('tok', ''); store.set('uname', ''); store.set('name', ''); $('loginErr').textContent = ''; setLoginMode(); $('username').focus(); };
@@ -2418,17 +2620,18 @@
     e.preventDefault();
     const username = $('username').value.trim(), password = $('password').value, name = $('callsign').value.trim();
     if (!username || !password || !name) return;
-    $('loginErr').textContent = '';
+    $('loginErr').textContent = ''; setBusy($('signBtn'), 'Signing in…');
     let r;
     try {
       const res = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
       r = await res.json();
-    } catch { $('loginErr').textContent = 'Can\'t reach the server. Check your connection and try again.'; return; }
-    if (!r.ok) { $('loginErr').textContent = r.error || 'Sign-in failed.'; $('password').value = ''; return; }
+    } catch { setBusy(null); $('loginErr').textContent = 'Can\'t reach the server. Check your connection and try again.'; return; }
+    if (!r.ok) { setBusy(null); $('loginErr').textContent = r.error || 'Sign-in failed.'; $('password').value = ''; return; }
     token = r.token; store.set('tok', token); store.set('uname', r.user.username); store.set('name', name);
     $('password').value = '';
-    await startSession();
+    if (!await startSession()) setBusy(null);
   });
+  $('pwEye').onclick = () => { const p = $('password'), show = p.type === 'password'; p.type = show ? 'text' : 'password'; $('pwEye').setAttribute('aria-pressed', show); $('pwEye').classList.toggle('on', show); p.focus(); };
   fetch('/api/status', { cache: 'no-store' }).then((r) => r.json()).then((s) => { if (s && s.ready === false) $('setupWarn').classList.remove('hidden'); }).catch(() => {});
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
@@ -2438,9 +2641,11 @@
   });
   applyPage();
   render();
+  setInterval(() => { if (me && !document.hidden) render(); }, 30000);             // keeps "2 min ago" true
+  let sizeRaf = 0; addEventListener('resize', () => { if (!sizeRaf) sizeRaf = requestAnimationFrame(() => { sizeRaf = 0; if (me) render(); }); });
   // Signed in before and allowed to resume: go straight back in (a bad or revoked token sends you to the sign-in screen).
   let afterUpdate = false; try { afterUpdate = sessionStorage.getItem('rogerResume') === '1'; sessionStorage.removeItem('rogerResume'); } catch {}
-  if ((cfg.autoSignIn || afterUpdate) && token && store.get('name', '')) setTimeout(() => startSession(), 250);   // (right after an automatic update reload: always go straight back in)
+  if ((cfg.autoSignIn || afterUpdate) && token && store.get('name', '')) { setBusy($('joinBtn'), 'Joining…'); setTimeout(async () => { if (!await startSession()) setBusy(null); }, 250); }   // (right after an automatic update reload: always go straight back in)
 })();
 </script>
 </body>

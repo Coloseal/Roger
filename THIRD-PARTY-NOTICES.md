@@ -22,4 +22,4 @@ Build tools only (not shipped): electron-builder and its dependencies.
 No third-party libraries: it uses only the Android platform's own components.
 
 ## Website
-No third-party scripts, fonts or trackers.
+No third-party scripts or trackers, and nothing is loaded from other sites. The typeface is Figtree (Copyright 2022 The Figtree Project Authors, https://github.com/erikdkennedy/figtree), under the SIL Open Font License 1.1. The font file comes from Roger's own server, with the licence next to it (`public/fonts/OFL.txt`). The desktop apps include the same file.

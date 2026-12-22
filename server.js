@@ -323,7 +323,7 @@ const PUBLIC = path.join(__dirname, 'public');
 // reloads itself and picks up the new behaviour.
 let PAGE_VER = '';
 try { const m = /const PAGE_VER = '([^']+)'/.exec(fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8')); PAGE_VER = m ? m[1] : ''; } catch {}
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.apk': 'application/vnd.android.package-archive', '.txt': 'text/plain; charset=utf-8' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.apk': 'application/vnd.android.package-archive', '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2' };
 // Strict per account (6 wrong tries locks that account for 5 min); loose per IP address, because a whole squad
 // can share one connection and a few typos must not lock everyone out.
 const loginLimiter = new Limiter({ max: 6, lockMs: 5 * 60_000 });
@@ -476,7 +476,7 @@ const onRequest = async (req, res) => {
     if (url.pathname !== '/') { try { rel = decodeURIComponent(url.pathname); } catch { res.writeHead(400); return res.end(); } }
     const f = FILES.get(rel);
     if (!f) { res.writeHead(404); return res.end('Not found'); }
-    const hdr = { 'Content-Type': f.type, 'Cache-Control': 'no-cache', ETag: `W/"${f.tag}"` };
+    const hdr = { 'Content-Type': f.type, 'Cache-Control': rel.endsWith('.woff2') ? 'public, max-age=31536000, immutable' : 'no-cache', ETag: `W/"${f.tag}"` };
     if (f.scripts) hdr['Content-Security-Policy'] = cspFor(f.scripts, req.headers.host);
     const known = String(req.headers['if-none-match'] || '').includes(f.tag);
     if (!mayDownload(ipKey(clientIp(req)), known || req.method === 'HEAD' ? 500 : f.data.length)) { res.writeHead(429, { 'Retry-After': '600' }); return res.end('Too many downloads. Try again later.'); }
