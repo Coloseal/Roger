@@ -33,7 +33,7 @@ It also keeps a log of moderator actions (kicks, resets, mutes, deafens, and so 
 ## The Windows app
 - Loads your Roger server's page in a locked-down window: no Node.js access from the page, context isolation and sandbox on, it cannot navigate to any other website, and links open in your normal browser (web links only).
 - Only the microphone permission is granted, and only to your Roger server.
-- **Updates:** once each time you open it, the app asks this GitHub repository for a newer release. If there is one it downloads it, checks the file against the SHA-512 fingerprint in the release's `latest.yml`, installs it, and reopens. That is the only other place it talks to.
+- **Updates:** each time you open it, and every 4 hours while it runs, the app asks this GitHub repository for a newer release. If there is one it downloads it, checks the file against the SHA-512 fingerprint in the release's `latest.yml`, installs it, and reopens. That is the only other place it talks to.
 - **Knowing when you let go of a talk key:** Windows only reports key presses to a hotkey, not releases. So, only while one of your talk keys is held, the app asks Windows (GetAsyncKeyState, through the koffi library) whether that one key is still down, every 15 milliseconds. It never looks at any other key, records or stores nothing, sends nothing anywhere, and stops the moment you let go. If that can't be used, the app falls back to guessing from key repeats.
 - **Mouse buttons as talk keys (optional):** Windows can't use a mouse button as a hotkey, so if you set an action to the middle, back or forward button, the app watches that one button the same way (about 60 times a second). It installs no hook, can't see the other buttons or where you click, and does nothing at all if no action is set to a mouse button.
 - Optional (off unless you turn it on): start with Windows, always on top, an on-screen overlay.
@@ -70,7 +70,7 @@ It is a thin shell around the same website. These are the permissions it asks fo
 - **Updates:** each time you open it, it reads `android-version.json` from the server. A newer version is downloaded, checked against its SHA-256, and handed to Android to install. Android only accepts it if it is signed with the same key as the installed app.
 
 ## Third parties
-- **Hosting:** the server runs on Render. **Database:** accounts are stored in a Neon Postgres database. **Downloads and updates:** GitHub.
+- **Hosting:** the server runs on Fly.io. **Database:** accounts are stored in a Neon Postgres database. **Downloads and updates:** GitHub.
 - Each of them can see the technical traffic that passes through their service (for example, connection addresses).
 
 ## Honest limits

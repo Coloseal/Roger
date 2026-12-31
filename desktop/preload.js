@@ -31,5 +31,6 @@ contextBridge.exposeInMainWorld('bhr', {
   getUpdate: () => ipcRenderer.invoke('upd-get'),
   checkUpdate: () => ipcRenderer.invoke('upd-check'),
   installUpdate: () => ipcRenderer.invoke('upd-install'),
+  setBusy: (v) => ipcRenderer.send('radio-busy', !!v),              // on a channel: background updates wait
   onUpdate: (cb) => ipcRenderer.on('update-state', (_e, s) => cb(s)),
 });

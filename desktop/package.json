@@ -1,6 +1,6 @@
 {
     "name": "roger-desktop",
-    "version": "1.6.0",
+    "version": "1.6.1",
     "description": "Roger - push-to-talk comms for squads",
     "main": "main.js",
     "author": "Roger",
@@ -14,7 +14,7 @@
         "koffi": "^3.3.8"
     },
     "devDependencies": {
-        "electron": "^45.3.3",
+        "electron": "^45.8.3",
         "electron-builder": "^26.18.0"
     },
     "build": {
@@ -57,8 +57,18 @@
         },
         "mac": {
             "target": [
-                { "target": "dmg", "arch": ["arm64"] },
-                { "target": "zip", "arch": ["arm64"] }
+                {
+                    "target": "dmg",
+                    "arch": [
+                        "arm64"
+                    ]
+                },
+                {
+                    "target": "zip",
+                    "arch": [
+                        "arm64"
+                    ]
+                }
             ],
             "category": "public.app-category.social-networking",
             "icon": "icon.png",
@@ -74,6 +84,16 @@
         }
     },
     "allowScripts": {
-        "electron@45.3.3": true
+        "electron@45.8.3": true
+    },
+    "overrides": {
+        "electron-updater": {
+            "semver": "^7.8.6"
+        },
+        "app-builder-lib": {
+            "semver": "^7.8.6"
+        },
+        "tar": "^8.2.3",
+        "js-yaml": "^4.3.3"
     }
 }

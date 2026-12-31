@@ -318,12 +318,26 @@ ipcMain.handle('set-on-top', (_e, v) => {
 });
 
 // ---- auto-update (installed app only) -------------------------------------
-// New versions are published as GitHub Releases. The app checks once, every time it starts. If there is a newer
+// New versions are published as GitHub Releases. The app checks every time it starts. If there is a newer
 // version it downloads it right away, installs it and reopens itself (a small "Updating Roger" window shows progress).
-// There is no background timer: you only get updates when you launch the app.
+// It also checks every few hours while it runs. Those updates download quietly and are only installed once you have been out of every
+// channel for a minute, when you press the button, or when you quit, so nobody is cut off while on the radio.
 let updater = null;
 let updState = { state: app.isPackaged ? 'idle' : 'dev', version: app.getVersion() };
 let updWin = null;
+const UPD_EVERY_MS = Number(process.env.BHR_UPDATE_EVERY_MS) || 4 * 60 * 60 * 1000, UPD_FREE_MS = Number(process.env.BHR_UPDATE_FREE_MS) || 60 * 1000;
+let updQuiet = false;                                    // this update came from the background check
+let radioBusy = true, freeTimer = null;                  // busy until the page says otherwise, so an older page never gets cut off
+ipcMain.on('radio-busy', (_e, busy) => { radioBusy = !!busy; installWhenFree(); });
+function installWhenFree() {
+  clearTimeout(freeTimer);
+  if (updQuiet && updState.state === 'ready' && !radioBusy) freeTimer = setTimeout(installUpdate, UPD_FREE_MS);
+}
+function installUpdate() {
+  if (process.env.BHR_UPDATE_DRYRUN) { console.log('UPDATE-INSTALL ' + updState.next); return; }       // (testing only: don't really install)
+  settings.reopenHidden = !!(win && !win.isDestroyed() && !win.isVisible()); saveSettings();             // in the tray before: stay in the tray after
+  try { quitting = true; updater.quitAndInstall(true, true); } catch { quitting = false; closeSplash(); }   // silent install, then reopen
+}
 function updSplash(text) {
   try {
     if (!updWin || updWin.isDestroyed()) {
@@ -350,7 +364,7 @@ function initUpdater() {
   // Windows (and the Linux AppImage) install updates by themselves. Where that isn't possible (see NOTIFY_ONLY above) we just
   // tell you a new version exists and open the download page.
   updater.autoDownload = !NOTIFY_ONLY;
-  updater.autoInstallOnAppQuit = !NOTIFY_ONLY;
+  updater.autoInstallOnAppQuit = !NOTIFY_ONLY && !process.env.BHR_UPDATE_DRYRUN;
   if (testFeed) { updater.forceDevUpdateConfig = true; updater.setFeedURL({ provider: 'generic', url: testFeed }); }
   updater.on('checking-for-update', () => setUpd({ state: 'checking', error: '' }));
   updater.on('update-available', (i) => {
@@ -361,30 +375,31 @@ function initUpdater() {
         .then((r) => { if (r.response === 0) shell.openExternal('https://github.com/Coloseal/Roger/releases/latest'); }).catch(() => {});
       return;
     }
-    setUpd({ state: 'downloading', next: i.version, percent: 0 }); updSplash({ msg: `Downloading version ${i.version}…`, pct: 0 });
+    setUpd({ state: 'downloading', next: i.version, percent: 0 }); if (!updQuiet) updSplash({ msg: `Downloading version ${i.version}…`, pct: 0 });
   });
   updater.on('update-not-available', () => setUpd({ state: 'none' }));
-  updater.on('download-progress', (p) => { const pc = Math.round(p.percent || 0); setUpd({ state: 'downloading', percent: pc }); updSplash({ msg: `Downloading version ${updState.next || ''}… ${pc}%`, pct: pc }); });
+  updater.on('download-progress', (p) => { const pc = Math.round(p.percent || 0); setUpd({ state: 'downloading', percent: pc }); if (!updQuiet) updSplash({ msg: `Downloading version ${updState.next || ''}… ${pc}%`, pct: pc }); });
   updater.on('update-downloaded', (i) => {
     setUpd({ state: 'ready', next: i.version, percent: 100 });
     console.log('UPDATE-READY ' + i.version);
+    if (updQuiet) { installWhenFree(); return; }
     if (process.env.BHR_UPDATE_DRYRUN) { closeSplash(); return; }       // (testing only: don't really install)
     updSplash({ msg: `Installing version ${i.version}. Roger will reopen by itself…`, pct: 100 });
-    setTimeout(() => { try { quitting = true; updater.quitAndInstall(true, true); } catch (e) { closeSplash(); } }, 800);   // silent install, then reopen
+    setTimeout(installUpdate, 800);
   });
   updater.on('error', (e) => { closeSplash(); setUpd({ state: 'error', error: String((e && e.message) || e).split('\n')[0].slice(0, 140) }); });
   const check = () => { if (updState.state !== 'downloading' && updState.state !== 'ready') updater.checkForUpdates().catch(() => {}); };
-  setTimeout(check, 1500);                                // once per launch, no timer
-  updater.__check = check;
+  setTimeout(check, 1500);
+  if (!NOTIFY_ONLY) setInterval(() => { if (updState.state !== 'downloading' && updState.state !== 'ready') { updQuiet = true; check(); } }, UPD_EVERY_MS);
 }
 ipcMain.handle('upd-get', () => updState);
 ipcMain.handle('upd-check', () => {
   if (!updater) { setUpd({ state: app.isPackaged ? 'error' : 'dev', error: app.isPackaged ? 'Updater not available' : '' }); return updState; }
-  if (updState.state !== 'downloading' && updState.state !== 'ready') updater.checkForUpdates().catch(() => {});
+  if (updState.state !== 'downloading' && updState.state !== 'ready') { updQuiet = false; updater.checkForUpdates().catch(() => {}); }
   return updState;
 });
 ipcMain.handle('upd-install', () => {
-  if (updater && updState.state === 'ready') updater.quitAndInstall(true, true);   // silent install, then relaunch
+  if (updater && updState.state === 'ready') installUpdate();
 });
 
 // ---- tray + quitting ------------------------------------------------------
@@ -470,9 +485,12 @@ function rememberBounds() {
 }
 
 function createWindow() {
+  const reopenHidden = settings.reopenHidden === true;
+  if (reopenHidden) { delete settings.reopenHidden; saveSettings(); }
   win = new BrowserWindow({
     // Started by Windows at login (--hidden): go straight to the tray instead of popping up over whatever you're doing.
-    show: !(process.argv.includes('--hidden') && closeToTray() && tray),
+    // The same after an update that was installed while Roger sat in the tray.
+    show: !((process.argv.includes('--hidden') || reopenHidden) && closeToTray() && tray),
     width: 400, height: 680, ...savedBounds(), minWidth: 320, minHeight: 440,
     backgroundColor: '#0a0e14', title: 'Roger', icon: path.join(__dirname, 'icon.png'),
     webPreferences: {

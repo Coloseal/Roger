@@ -1144,6 +1144,7 @@
     $('loginErr').textContent = message || ''; $('password').value = '';
     $('adminBtn').classList.add('hidden'); $('toast').classList.add('hidden');
     if (IS_DESKTOP) window.bhr.overlay({ mode: 'off' });
+    updateBusy();
     setLoginMode();
   }
   const cancelOutboxQuiet = () => { outbox = null; };
@@ -2120,6 +2121,14 @@
     if (!IS_DESKTOP) return;
     const s = overlayState(), k = s.mode + '|' + (s.name || '') + '|' + (s.channel || '');
     if (k !== ovKey) { ovKey = k; window.bhr.overlay(s); }
+    updateBusy();
+  }
+  // The desktop app installs background updates only while you are on no channel.
+  let busyNow = null;
+  function updateBusy() {
+    if (!IS_DESKTOP || !window.bhr.setBusy) return;                 // (versions before 1.6.1 only update when they start)
+    const busy = !$('app').classList.contains('hidden') && $('sleepbar').classList.contains('hidden') && joinedList().length > 0;
+    if (busy !== busyNow) { busyNow = busy; window.bhr.setBusy(busy); }
   }
 
   // ---------- settings sheet ----------
@@ -2504,6 +2513,7 @@
         $('updtxt').textContent = s.state === 'ready' ? `Roger ${s.next || ''} is ready to install.` : `Downloading update ${s.next || ''}… ${s.percent || 0}%`;
         $('updbtn').classList.toggle('hidden', s.state !== 'ready');
       };
+      updateBusy();
       window.bhr.onUpdate(showUpd); window.bhr.getUpdate().then(showUpd);
       $('updCheck').onclick = () => window.bhr.checkUpdate().then(showUpd);
       $('updbtn').onclick = () => window.bhr.installUpdate();
